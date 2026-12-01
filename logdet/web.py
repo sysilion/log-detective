@@ -157,7 +157,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 if reason:
                     return self._json(429, {"error": reason})
             try:
-                if self.path == "/api/ask":
+                if path == "/api/ask":
                     res = cached
                     if res is None:
                         with db_lock:

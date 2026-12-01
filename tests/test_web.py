@@ -73,6 +73,15 @@ def test_ask_hides_upstream_errors(server):
     assert res["llm_fallback"] is False and res["retrieval_fallback"] is False
 
 
+def test_ask_with_query_string_stays_json(server):
+    """Regression: a query string on /api/ask used to switch the response to the NDJSON stream."""
+    base, _ = server
+    code, res = call(base + "/api/ask?utm_source=x", "POST", {"q": "Why did checkout slow down at 3am yesterday?"})
+    assert code == 200 and isinstance(res, dict) and res["answer"] and "type" not in res
+    code, raw = call(base + "/api/ask/stream?utm_source=x", "POST", {"q": "어제 새벽 3시에 왜 느려졌어?"}, raw=True)
+    assert code == 200 and json.loads(raw.splitlines()[0])["type"] == "meta"
+
+
 def test_stream_framing(server):
     base, _ = server
     code, raw = call(base + "/api/ask/stream", "POST", {"q": "어제 새벽 3시에 왜 느려졌어?"}, raw=True)
