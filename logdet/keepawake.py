@@ -13,6 +13,8 @@ import os
 import socket
 import threading
 
+from .config import env
+
 API_SOCK = "/.sprite/api.sock"
 
 
@@ -44,7 +46,7 @@ class KeepAwake:
                  expire: str = "5m", log=print):
         self.name, self.sock, self.refresh, self.expire, self.log = name, sock, refresh, expire, log
         if enabled is None:
-            enabled = os.environ.get("LOGDET_KEEP_AWAKE", "").strip() in ("1", "true", "yes")
+            enabled = env("LOGDET_KEEP_AWAKE") in ("1", "true", "yes")
         self.active = enabled and os.path.exists(sock)
         self._stop = threading.Event()
         self._th: threading.Thread | None = None

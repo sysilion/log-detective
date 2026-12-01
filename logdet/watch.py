@@ -92,6 +92,10 @@ class WatchConfig:
     alerts: dict = field(default_factory=dict)
     path: str | None = None
 
+    def ui_url(self) -> str:
+        """Link put into alerts: LOGDET_PUBLIC_URL, else `ui_url` of the [alerts] table."""
+        return env("LOGDET_PUBLIC_URL") or str(self.alerts.get("ui_url") or "")
+
 
 def load_config(home: Path) -> WatchConfig:
     """The first config file found (LOGDET_WATCH_CONFIG, HOME/logdet.toml, ./logdet.toml, ./logdet.json),
@@ -155,7 +159,7 @@ class Watcher:
             self.state = json.loads(self.state_path.read_text())
         except (OSError, ValueError):
             self.state = {}
-        self.ui_url = env("LOGDET_PUBLIC_URL") or str(self.wcfg.alerts.get("ui_url") or "")
+        self.ui_url = self.wcfg.ui_url()
 
     # ------------------------------------------------------------ persistence
     def _save_state(self) -> None:

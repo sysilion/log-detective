@@ -100,3 +100,22 @@ def test_notify_targets_and_never_logs_urls(monkeypatch):
     assert "blocks" in sent["https://hooks.slack.com/services/SECRET1"]
     assert "embeds" in sent["https://discord.com/api/webhooks/SECRET2"]
     assert logs and all("SECRET" not in m and "https://" not in m for m in logs)
+
+
+def test_alert_test_command_links_like_real_alerts(tmp_path, monkeypatch, capsys):
+    """Regression: `logdet alert-test` ignored LOGDET_PUBLIC_URL, so its link differed from real alerts."""
+    from logdet import cli
+    seen = {}
+
+    def fake_notify(finding, tz, file_cfg, ui_url, **kw):
+        seen.update(ui_url=ui_url, finding=finding)
+        return {"webhook": 204}
+    monkeypatch.setattr(cli, "notify", fake_notify)
+    monkeypatch.setenv("LOGDET_HOME", str(tmp_path))
+    monkeypatch.setenv("LOGDET_ALERT_WEBHOOK", "https://hooks.example/secret")
+    monkeypatch.setenv("LOGDET_PUBLIC_URL", "https://ui.example")
+    monkeypatch.chdir(tmp_path)
+    cli.main(["alert-test"])
+    out = capsys.readouterr().out
+    assert seen["ui_url"] == "https://ui.example" and seen["finding"]["watch"] == "alert-test"
+    assert "webhook : ok (HTTP 204)" in out and "secret" not in out

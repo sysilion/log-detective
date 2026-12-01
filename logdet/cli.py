@@ -153,7 +153,7 @@ def cmd_alert_test(args, cfg):
               "summary": "**Test** alert from log-detective. If you can read this, delivery works.",
               "llm": "none", "evidence": [{"cite": "E1", "source": "app.log", "lineno": 42,
                                            "line": "2026-11-23 02:57:03 INFO scheduler: job nightly_sales_report started"}]}
-    res = notify(sample, cfg.tz, wcfg.alerts, wcfg.alerts.get("ui_url", ""))
+    res = notify(sample, cfg.tz, wcfg.alerts, wcfg.ui_url())
     for k in kinds:
         code = res.get(k, 0)
         print(f"{k:8}: {'ok' if is_success(code) else 'FAILED'} (HTTP {code})")
