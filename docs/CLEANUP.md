@@ -135,7 +135,7 @@ characterization commit, +3 regression tests for the bugs). CI: GitHub Actions, 
 | `store.py` | 189 | 201 | `event_by_id`, `event_at`, `slow_operations` |
 | `alerts.py` / `ingest.py` / `keepawake.py` | 152 / 200 / 74 | 161 / 210 / 76 | shared helpers; `_retry_wait` (bug A2) |
 | `parse.py`, `timeparse.py`, `sample.py` | 182 / 123 / 160 | unchanged | left alone on purpose |
-| **total `logdet/`** | **3,535** | **3,685** | 17 → 20 modules; the growth is docstrings and type hints |
+| **total `logdet/`** | **3,535** | **3,687** | 17 → 20 modules; the growth is docstrings and type hints |
 
 No file was removed. Nothing in the CLI, the file formats or the HTTP API changed, apart from the three bug
 fixes (A1–A3). One wire-level detail did change: `logdet doctor` probes the embedder with the text
