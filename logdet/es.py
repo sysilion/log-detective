@@ -102,6 +102,8 @@ def _first(src: dict, paths: list[str]):
 
 
 def hit_to_event(hit: dict, ts_ms: float, fmap: dict, unit: str) -> Event:
+    """Map one search hit to an Event. `raw` is a compact JSON line that includes the ES `_id`, so the
+    idempotent event hash tells apart two documents with the same timestamp and message."""
     src = hit.get("_source") or {}
     msg = _first(src, fmap["message"])
     msg = msg if isinstance(msg, str) else json.dumps(msg) if msg is not None else ""
@@ -128,6 +130,54 @@ def _iso_to_ms(s: str) -> float:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp() * 1000
 
 
+def _index_url(es: ESConfig) -> str:
+    return f"{es.url}/{quote(es.index, safe='*,')}"
+
+
+def _search_body(es: ESConfig, lower_ms: float, extra_filters: list[dict]) -> dict:
+    """One page, oldest first, of documents at or after `lower_ms` that match the user's query."""
+    ts_range = {"range": {es.ts_field: {"gte": int(lower_ms), "format": "epoch_millis"}}}
+    return {"size": es.batch, "query": {"bool": {"filter": [ts_range] + extra_filters}},
+            "sort": [{es.ts_field: {"order": "asc"}}], "track_total_hits": False}
+
+
+def _open_pit(es: ESConfig, headers: dict) -> str | None:
+    """A point-in-time id, or None when the cluster has no PIT support (old ES, OpenSearch)."""
+    try:
+        return request_json("POST", f"{_index_url(es)}/_pit?keep_alive=2m", None, headers, timeout=30).get("id")
+    except (HTTPError, AttributeError):
+        return None
+
+
+def _close_pit(es: ESConfig, headers: dict, pit: str) -> None:
+    try:
+        request_json("DELETE", f"{es.url}/_pit", {"id": pit}, headers, timeout=15)
+    except Exception:  # best effort: an unclosed PIT expires after its keep_alive
+        pass
+
+
+def _hit_ts_ms(hit: dict, es: ESConfig) -> float:
+    """Timestamp of a hit in epoch ms: the sort value, else the document's own timestamp field."""
+    return float((hit.get("sort") or [None])[0] or _iso_to_ms(str(_get(hit["_source"], es.ts_field))))
+
+
+def _ingest_page(ing: IncrementalIngestor, hits: list[dict], es: ESConfig, fmap: dict, stats: dict) -> float:
+    """Ingest one page grouped by source, update `stats`, and return the newest timestamp (ms) on it."""
+    by_source: dict[str, list[Event]] = {}
+    newest = 0.0
+    for h in hits:
+        ts_ms = _hit_ts_ms(h, es)
+        ev = hit_to_event(h, ts_ms, fmap, es.latency_unit)
+        by_source.setdefault(ev.source, []).append(ev)
+        newest = max(newest, ts_ms)
+    for source, evs in by_source.items():
+        r = ing.add_new(source, evs)
+        stats["accepted"] += r["events"]
+        stats["duplicates"] += r["duplicates"]
+    stats["fetched"] += len(hits)
+    return newest
+
+
 def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
     """Fetch documents newer than the checkpoint and ingest them idempotently."""
     es = es or ESConfig()
@@ -135,38 +185,26 @@ def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
         raise RuntimeError("LOGDET_ES_URL is not set")
     ckpts = Checkpoints(det.cfg.home)
     key = f"es:{es.url}|{es.index}|{es.ts_field}"
-    ck = ckpts.get(key)
-    lower = ck.get("ts") or (_iso_to_ms(es.start) if es.start else (time.time() - 86400) * 1000)
+    lower = ckpts.get(key).get("ts") or (_iso_to_ms(es.start) if es.start else (time.time() - 86400) * 1000)
     hdr, fmap = es.headers(), es.field_map()
-    filters = [{"range": {es.ts_field: {"gte": int(lower), "format": "epoch_millis"}}}]
     uq = es.user_query()
-    if uq:
-        filters.append(uq)
-    base_body = {"size": es.batch, "query": {"bool": {"filter": filters}},
-                 "sort": [{es.ts_field: {"order": "asc"}}], "track_total_hits": False}
+    extra_filters = [uq] if uq else []
 
-    pit = None
-    try:
-        pit = request_json("POST", f"{es.url}/{quote(es.index, safe='*,')}/_pit?keep_alive=2m",
-                           None, hdr, timeout=30).get("id")
-    except (HTTPError, AttributeError):
-        pit = None  # no PIT support: timestamp-range pages
-
+    pit = _open_pit(es, hdr)
     ing = IncrementalIngestor(det)
     stats = {"fetched": 0, "accepted": 0, "duplicates": 0, "pages": 0, "mode": "pit" if pit else "range"}
     max_ts, search_after, range_lower = lower, None, lower
     try:
         while True:
-            body = dict(base_body)
-            if pit:
+            if pit:  # consistent deep paging: same lower bound, advance with search_after
+                body = _search_body(es, lower, extra_filters)
                 body["pit"] = {"id": pit, "keep_alive": "2m"}
                 if search_after:
                     body["search_after"] = search_after
                 url = f"{es.url}/_search"
-            else:
-                body["query"] = {"bool": {"filter": [
-                    {"range": {es.ts_field: {"gte": int(range_lower), "format": "epoch_millis"}}}] + filters[1:]}}
-                url = f"{es.url}/{quote(es.index, safe='*,')}/_search"
+            else:  # no PIT: advance the lower bound to the last timestamp of the previous page
+                body = _search_body(es, range_lower, extra_filters)
+                url = f"{_index_url(es)}/_search"
             res = request_json("POST", url, body, hdr, timeout=60)
             if pit and res.get("pit_id"):
                 pit = res["pit_id"]
@@ -174,17 +212,7 @@ def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
             stats["pages"] += 1
             if not hits:
                 break
-            by_source: dict[str, list[Event]] = {}
-            for h in hits:
-                ts_ms = float((h.get("sort") or [None])[0] or _iso_to_ms(str(_get(h["_source"], es.ts_field))))
-                ev = hit_to_event(h, ts_ms, fmap, es.latency_unit)
-                by_source.setdefault(ev.source, []).append(ev)
-                max_ts = max(max_ts, ts_ms)
-            for source, evs in by_source.items():
-                r = ing.add_new(source, evs)
-                stats["accepted"] += r["events"]
-                stats["duplicates"] += r["duplicates"]
-            stats["fetched"] += len(hits)
+            max_ts = max(max_ts, _ingest_page(ing, hits, es, fmap, stats))
             if len(hits) < es.batch:
                 break
             if pit:
@@ -198,10 +226,7 @@ def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
                 range_lower = page_max
     finally:
         if pit:
-            try:
-                request_json("DELETE", f"{es.url}/_pit", {"id": pit}, hdr, timeout=15)
-            except Exception:
-                pass
+            _close_pit(es, hdr, pit)
     ckpts.set(key, {"ts": max_ts, "updated": time.time()})
     stats["checkpoint_ms"] = max_ts
     return stats
