@@ -6,9 +6,11 @@
 """
 from __future__ import annotations
 
-from .config import Config
 import json
+import time
+from typing import Iterator
 
+from .config import Config
 from .net import HTTPError, gemini_gateway, ollama_gateway, request_json, stream_lines
 
 GEMINI_API = "https://generativelanguage.googleapis.com"
@@ -42,13 +44,32 @@ def _model_missing(e: HTTPError) -> bool:
     return e.status in (400, 404) and "model" in e.body.lower()
 
 
-class OllamaChat:
-    def __init__(self, base: str, model: str, headers: dict | None = None, label: str = "ollama"):
-        self.base, self.model, self.headers, self.label = base.rstrip("/"), model, headers or {}, label
+class ChatBackend:
+    """What the agent needs from an LLM: `name`, `chat()` (full answer) and `stream()` (text deltas)."""
+    label = "llm"
+
+    def __init__(self, base: str, model: str, headers: dict | None = None, label: str | None = None):
+        self.base, self.model, self.headers = base.rstrip("/"), model, headers or {}
+        self.label = label or self.label
 
     @property
     def name(self) -> str:
         return f"{self.label}:{self.model}"
+
+    def chat(self, system: str, user: str) -> str:
+        raise NotImplementedError
+
+    def stream(self, system: str, user: str) -> Iterator[str]:
+        raise NotImplementedError
+
+
+class OllamaChat(ChatBackend):
+    """Ollama native `/api/chat` (Ollama Cloud through the gateway or a key, or a local server)."""
+    label = "ollama"
+
+    def _body(self, system: str, user: str, stream: bool) -> dict:
+        return {"model": self.model, "stream": stream, "options": {"temperature": 0.2},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
 
     def models(self) -> list[str]:
         res = request_json("GET", self.base + "/api/tags", headers=self.headers, timeout=15)
@@ -56,10 +77,9 @@ class OllamaChat:
 
     def stream(self, system: str, user: str):
         """Native Ollama streaming: NDJSON lines with message.content deltas."""
-        body = {"model": self.model, "stream": True, "options": {"temperature": 0.2},
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         done = False
-        for line in stream_lines("POST", self.base + "/api/chat", body, self.headers, timeout=300):
+        for line in stream_lines("POST", self.base + "/api/chat", self._body(system, user, True), self.headers,
+                                 timeout=300):
             obj = json.loads(line)
             if obj.get("error"):
                 raise RuntimeError(str(obj["error"])[:200])
@@ -83,23 +103,14 @@ class OllamaChat:
             return self._chat(system, user)
 
     def _chat(self, system: str, user: str) -> str:
-        res = request_json("POST", self.base + "/api/chat", {
-            "model": self.model, "stream": False,
-            "options": {"temperature": 0.2},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        }, self.headers, timeout=300)
+        res = request_json("POST", self.base + "/api/chat", self._body(system, user, False), self.headers,
+                           timeout=300)
         return (res.get("message") or {}).get("content", "").strip()
 
 
-class GeminiChat:
+class GeminiChat(ChatBackend):
     """Gemini API generateContent (REST). Through the Sprites gateway no key header is sent."""
-
-    def __init__(self, base: str, model: str, headers: dict | None = None, label: str = "gemini"):
-        self.base, self.model, self.headers, self.label = base.rstrip("/"), model, headers or {}, label
-
-    @property
-    def name(self) -> str:
-        return f"{self.label}:{self.model}"
+    label = "gemini"
 
     def models(self) -> list[str]:
         res = request_json("GET", self.base + "/v1beta/models?pageSize=200", headers=self.headers, timeout=15)
@@ -114,7 +125,6 @@ class GeminiChat:
     def _recover(self, e: HTTPError) -> bool:
         """Decide whether to retry after an HTTP error, switching model if needed."""
         if e.status in (429, 500, 503):  # overloaded / rate limited: retry once, on the default model
-            import time
             time.sleep(1.5)
             self.model = DEFAULT_GEMINI_MODEL
             return True
@@ -205,7 +215,8 @@ def ollama_local_backend(cfg: Config) -> OllamaChat | None:
     return None
 
 
-def get_llm(cfg: Config):
+def get_llm(cfg: Config) -> ChatBackend | None:
+    """The chat backend selected by LOGDET_LLM; None means "use the rule-based report"."""
     mode = cfg.llm
     if mode == "none":
         return None
