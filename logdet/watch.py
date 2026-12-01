@@ -43,9 +43,12 @@ from .timeparse import TimeRange
 from .util import write_json_atomic
 
 DEFAULT_QUESTION = "Are there any error spikes or latency regressions in the last 15 minutes?"
+FINDINGS_FILE = "findings.jsonl"
+STATE_FILE = "watch_state.json"
 
 
 def parse_duration(v) -> float:
+    """Seconds from a number or a string like "30s", "15m", "1h", "2d"."""
     if isinstance(v, (int, float)):
         return float(v)
     m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*", str(v))
@@ -67,6 +70,21 @@ class Watch:
     min_bad_minutes: int = 2   # anomalous minutes needed before alerting on latency/5xx shape alone
     use_llm: bool = True
 
+    @classmethod
+    def from_dict(cls, w: dict, default_name: str) -> Watch:
+        """One [[watch]] table of the config file; anything missing keeps the dataclass default."""
+        d, th = cls(), w.get("thresholds") or {}
+        return cls(
+            name=str(w.get("name", default_name)), question=str(w.get("question", d.question)),
+            interval=parse_duration(w.get("interval", d.interval)),
+            lookback=parse_duration(w.get("lookback", d.lookback)),
+            error_rate=float(th.get("error_rate", d.error_rate)),
+            p95_multiplier=float(th.get("p95_multiplier", d.p95_multiplier)),
+            new_signatures=int(th.get("new_signatures", d.new_signatures)),
+            min_signature_count=int(th.get("min_signature_count", d.min_signature_count)),
+            min_bad_minutes=int(th.get("min_bad_minutes", d.min_bad_minutes)),
+            use_llm=bool(w.get("use_llm", d.use_llm)))
+
 
 @dataclass
 class WatchConfig:
@@ -76,6 +94,8 @@ class WatchConfig:
 
 
 def load_config(home: Path) -> WatchConfig:
+    """The first config file found (LOGDET_WATCH_CONFIG, HOME/logdet.toml, ./logdet.toml, ./logdet.json),
+    else one default watch."""
     cands = [env("LOGDET_WATCH_CONFIG"), str(Path(home) / "logdet.toml"), "logdet.toml", "logdet.json"]
     for c in cands:
         if not c or not os.path.isfile(c):
@@ -89,22 +109,14 @@ def load_config(home: Path) -> WatchConfig:
             except ImportError as e:  # Python 3.10
                 raise RuntimeError("TOML watch config needs Python 3.11+; use a .json file instead") from e
             data = tomllib.loads(raw.decode())
-        watches = []
-        for w in data.get("watch") or data.get("watches") or []:
-            th = w.get("thresholds") or {}
-            watches.append(Watch(
-                name=str(w.get("name", f"watch{len(watches) + 1}")), question=str(w.get("question", DEFAULT_QUESTION)),
-                interval=parse_duration(w.get("interval", "1m")), lookback=parse_duration(w.get("lookback", "15m")),
-                error_rate=float(th.get("error_rate", 0.05)), p95_multiplier=float(th.get("p95_multiplier", 3.0)),
-                new_signatures=int(th.get("new_signatures", 1)),
-                min_signature_count=int(th.get("min_signature_count", 5)),
-                min_bad_minutes=int(th.get("min_bad_minutes", 2)), use_llm=bool(w.get("use_llm", True))))
+        watches = [Watch.from_dict(w, f"watch{i}")
+                   for i, w in enumerate(data.get("watch") or data.get("watches") or [], 1)]
         return WatchConfig(watches or [Watch()], dict(data.get("alerts") or {}), c)
     return WatchConfig()
 
 
 def evaluate(store, w: Watch, now_ts: float, tz=None) -> dict:
-    """Deterministic check. Returns {flagged, severity, reasons, stats, incident}."""
+    """Deterministic check of [now - lookback, now]. Returns {flagged, severity, reasons, stats, first_ts, window}."""
     start = now_ts - w.lookback
     st = analyze(store, start, now_ts)
     win, base = st.window, st.baseline
@@ -136,8 +148,8 @@ class Watcher:
         self.det, self.cfg = det, det.cfg
         self.wcfg = wcfg or load_config(det.cfg.home)
         self.log, self.notify_fn = log, notify_fn
-        self.findings_path = Path(det.cfg.home) / "findings.jsonl"
-        self.state_path = Path(det.cfg.home) / "watch_state.json"
+        self.findings_path = Path(det.cfg.home) / FINDINGS_FILE
+        self.state_path = Path(det.cfg.home) / STATE_FILE
         self.lock = threading.Lock()
         try:
             self.state = json.loads(self.state_path.read_text())
@@ -259,7 +271,8 @@ class Watcher:
 
 
 def recent_findings(home: Path, limit: int = 30) -> list[dict]:
-    p = Path(home) / "findings.jsonl"
+    """The newest `limit` findings, newest first; unreadable lines are skipped."""
+    p = Path(home) / FINDINGS_FILE
     try:
         lines = p.read_text().splitlines()
     except OSError:
@@ -277,9 +290,8 @@ def recent_findings(home: Path, limit: int = 30) -> list[dict]:
 
 
 def default_replay_range(store, lookback: float) -> tuple[float, float]:
+    """Replay span covering all stored data: first event + lookback to one minute past the last."""
     rng = store.time_range()
     if not rng:
         raise RuntimeError("no data to replay; ingest something first")
     return rng[0] + lookback, rng[1] + 60
-
-
