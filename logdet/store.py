@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .parse import Event, signature
+from .parse import WARN_LEVELS, Event, signature
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -130,6 +130,19 @@ class Store:
             self.db.commit()
         return ev, ch
 
+    def event_by_id(self, event_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+
+    def event_at(self, source: str, lineno: int) -> sqlite3.Row | None:
+        """The event a `[source:lineno]` citation points at."""
+        return self.db.execute("SELECT * FROM events WHERE source=? AND lineno=?", (source, lineno)).fetchone()
+
+    def slow_operations(self, start: float, end: float, min_ms: float, limit: int) -> list[sqlite3.Row]:
+        """Non-HTTP events (no status) in [start, end) that took at least `min_ms`, oldest first."""
+        return self.db.execute(
+            "SELECT * FROM events WHERE ts>=? AND ts<? AND status IS NULL AND latency_ms>=? ORDER BY ts LIMIT ?",
+            (start, end, min_ms, limit)).fetchall()
+
     def events_for(self, source: str, start: float, end: float) -> list[Event]:
         """Events of one source in [start, end) as Event objects (used to rebuild a touched window)."""
         rows = self.db.execute(
@@ -148,12 +161,11 @@ class Store:
         return [Chunk(**dict(r)) for r in rows]
 
 
-
 def _interesting(e: Event) -> int:
     """Rank lines so busy windows keep the informative ones."""
     if e.is_error:
         return 0
-    if e.level in ("WARN", "WARNING") or (e.status and e.status >= 400):
+    if e.level in WARN_LEVELS or (e.status and e.status >= 400):
         return 1
     if e.latency_ms is not None and e.latency_ms >= 1000:
         return 1

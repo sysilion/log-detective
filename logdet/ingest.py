@@ -18,13 +18,26 @@ import json
 import threading
 import time
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from .parse import Event, parse_line, parse_lines
 from .store import build_chunks
 from .util import write_json_atomic
 
 CHECKPOINT_FILE = "checkpoints.json"
+LOG_SUFFIXES = {".log", ".jsonl", ".json", ".txt", ".ndjson", ""}
+
+
+def iter_log_files(paths: list[str]) -> Iterator[Path]:
+    """Expand files and directories (recursively; log-like suffixes, no dotfiles) in a stable order."""
+    for p in map(Path, paths):
+        if p.is_dir():
+            yield from sorted(f for f in p.rglob("*") if f.is_file() and f.suffix in LOG_SUFFIXES
+                              and not f.name.startswith("."))
+        elif p.is_file():
+            yield p
+        else:
+            raise FileNotFoundError(p)
 
 
 class Checkpoints:
@@ -130,11 +143,10 @@ def read_new_lines(path: Path, ck: dict) -> tuple[list[str], dict]:
 
 def follow_files(det, paths: list[str], ckpts: Checkpoints | None = None, log=print) -> dict:
     """One incremental pass over `paths` (files or directories)."""
-    from .agent import _iter_files
     ckpts = ckpts or Checkpoints(det.cfg.home)
     ing = IncrementalIngestor(det)
     total = {"events": 0, "chunks": 0, "files": 0}
-    for f in _iter_files(paths):
+    for f in iter_log_files(paths):
         key = "file:" + str(f.resolve())
         lines, new_ck = read_new_lines(f, ckpts.get(key))
         if lines:
