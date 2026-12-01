@@ -6,45 +6,47 @@ and Ollama Cloud connectors are auto-discovered through the Sprites API gateway.
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 SPRITES_GATEWAY_LIST = "https://api.sprites.dev/v1/gateway/list"
-
-
-def _env(name: str, default: str = "") -> str:
-    return os.environ.get(name, default).strip()
-
-
 DEFAULT_AUTH_FILE = "~/proj/auth.json"
 
 
+def env(name: str, default: str = "") -> str:
+    """One environment variable, stripped; `default` when unset."""
+    return os.environ.get(name, default).strip()
+
+
 def auth_file_path() -> str:
-    return os.path.expanduser(_env("LOGDET_AUTH_FILE") or DEFAULT_AUTH_FILE)
+    return os.path.expanduser(env("LOGDET_AUTH_FILE") or DEFAULT_AUTH_FILE)
 
 
-def auth_key(provider: str) -> str:
-    """Read one provider's key from the shared auth file (read-only, never logged).
+def auth_entry(provider: str) -> dict:
+    """One provider's entry from the shared auth file (read-only, never logged); {} when absent.
 
     Format: {"<provider>": {"type": "api", "key": "..."}, ...}. Only used for local direct-API
     mode; on a Sprite the connectors inject credentials through the gateway.
     """
-    import json
-    path = auth_file_path()
-    if not os.path.isfile(path):
-        return ""
     try:
-        with open(path) as fh:
+        with open(auth_file_path()) as fh:
             entry = json.load(fh).get(provider) or {}
-        return str(entry.get("key") or "").strip() if isinstance(entry, dict) else ""
     except (OSError, ValueError):
-        return ""
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def auth_key(provider: str) -> str:
+    """The `key` of one provider's auth-file entry, or ""."""
+    return str(auth_entry(provider).get("key") or "").strip()
 
 
 def local_tz_name() -> str:
-    tz = _env("LOGDET_TZ") or _env("TZ")
+    tz = env("LOGDET_TZ") or env("TZ")
     if tz:
         return tz
     try:  # macOS / most Linux distros
@@ -58,53 +60,57 @@ def local_tz_name() -> str:
 
 @dataclass
 class Config:
-    home: Path = field(default_factory=lambda: Path(_env("LOGDET_HOME", ".logdet")))
+    home: Path = field(default_factory=lambda: Path(env("LOGDET_HOME", ".logdet")))
     tz: ZoneInfo = field(default_factory=lambda: ZoneInfo(local_tz_name()))
 
     # chunking
-    window_seconds: int = field(default_factory=lambda: int(_env("LOGDET_WINDOW", "120")))
+    window_seconds: int = field(default_factory=lambda: int(env("LOGDET_WINDOW", "120")))
 
     # continuous ingestion
-    flush_seconds: float = field(default_factory=lambda: float(_env("LOGDET_FLUSH_SECONDS", "30")))
+    flush_seconds: float = field(default_factory=lambda: float(env("LOGDET_FLUSH_SECONDS", "30")))
     # HTTP push ingest (POST /api/ingest) is disabled unless a token is set; never set it on the public demo
-    ingest_token: str = field(default_factory=lambda: _env("LOGDET_INGEST_TOKEN"))
-    ingest_max_bytes: int = field(default_factory=lambda: int(_env("LOGDET_INGEST_MAX_BYTES", "1000000")))
-    ingest_per_minute: int = field(default_factory=lambda: int(_env("LOGDET_INGEST_PER_MINUTE", "120")))
+    ingest_token: str = field(default_factory=lambda: env("LOGDET_INGEST_TOKEN"))
+    ingest_max_bytes: int = field(default_factory=lambda: int(env("LOGDET_INGEST_MAX_BYTES", "1000000")))
+    ingest_per_minute: int = field(default_factory=lambda: int(env("LOGDET_INGEST_PER_MINUTE", "120")))
     # token for external schedulers to trigger one watch / pull cycle (POST /api/run/...); disabled when unset
-    trigger_token: str = field(default_factory=lambda: _env("LOGDET_TRIGGER_TOKEN"))
+    trigger_token: str = field(default_factory=lambda: env("LOGDET_TRIGGER_TOKEN"))
 
     # data retention: events, chunks and vectors whose window ended before now - N days are pruned (0 = forever)
-    retention_days: float = field(default_factory=lambda: float(_env("LOGDET_RETENTION_DAYS", "30")))
+    retention_days: float = field(default_factory=lambda: float(env("LOGDET_RETENTION_DAYS", "30")))
 
     # vector store: auto | pinecone | local
-    vector: str = field(default_factory=lambda: _env("LOGDET_VECTOR", "auto"))
-    pinecone_index: str = field(default_factory=lambda: _env("LOGDET_PINECONE_INDEX", "log-detective"))
-    pinecone_namespace: str = field(default_factory=lambda: _env("LOGDET_PINECONE_NAMESPACE", "logs"))
-    pinecone_gateway: str = field(default_factory=lambda: _env("LOGDET_PINECONE_GATEWAY"))
-    pinecone_api_key: str = field(default_factory=lambda: _env("PINECONE_API_KEY") or auth_key("pinecone"))
+    vector: str = field(default_factory=lambda: env("LOGDET_VECTOR", "auto"))
+    pinecone_index: str = field(default_factory=lambda: env("LOGDET_PINECONE_INDEX", "log-detective"))
+    pinecone_namespace: str = field(default_factory=lambda: env("LOGDET_PINECONE_NAMESPACE", "logs"))
+    pinecone_gateway: str = field(default_factory=lambda: env("LOGDET_PINECONE_GATEWAY"))
+    pinecone_api_key: str = field(default_factory=lambda: env("PINECONE_API_KEY") or auth_key("pinecone"))
 
     # embeddings: hash | pinecone | ollama
-    embed: str = field(default_factory=lambda: _env("LOGDET_EMBED", "hash"))
-    embed_dim: int = field(default_factory=lambda: int(_env("LOGDET_EMBED_DIM", "384")))
+    embed: str = field(default_factory=lambda: env("LOGDET_EMBED", "hash"))
+    embed_dim: int = field(default_factory=lambda: int(env("LOGDET_EMBED_DIM", "384")))
     pinecone_embed_model: str = field(
-        default_factory=lambda: _env("LOGDET_PINECONE_EMBED_MODEL", "multilingual-e5-large"))
-    ollama_embed_model: str = field(default_factory=lambda: _env("LOGDET_OLLAMA_EMBED_MODEL", "nomic-embed-text"))
+        default_factory=lambda: env("LOGDET_PINECONE_EMBED_MODEL", "multilingual-e5-large"))
+    ollama_embed_model: str = field(default_factory=lambda: env("LOGDET_OLLAMA_EMBED_MODEL", "nomic-embed-text"))
 
     # LLM: auto | gemini | ollama (Ollama Cloud, then local server) | ollama-local | none
-    gemini_gateway: str = field(default_factory=lambda: _env("LOGDET_GEMINI_GATEWAY"))
-    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY") or auth_key("google"))
-    gemini_model: str = field(default_factory=lambda: _env("LOGDET_GEMINI_MODEL"))
-    llm: str = field(default_factory=lambda: _env("LOGDET_LLM", "auto"))
-    model: str = field(default_factory=lambda: _env("LOGDET_MODEL"))
-    ollama_host: str = field(default_factory=lambda: _env("OLLAMA_HOST", "http://127.0.0.1:11434"))
-    ollama_gateway: str = field(default_factory=lambda: _env("LOGDET_OLLAMA_GATEWAY"))
-    ollama_api_key: str = field(default_factory=lambda: _env("OLLAMA_API_KEY") or auth_key("ollama"))
+    gemini_gateway: str = field(default_factory=lambda: env("LOGDET_GEMINI_GATEWAY"))
+    gemini_api_key: str = field(default_factory=lambda: env("GEMINI_API_KEY") or auth_key("google"))
+    gemini_model: str = field(default_factory=lambda: env("LOGDET_GEMINI_MODEL"))
+    llm: str = field(default_factory=lambda: env("LOGDET_LLM", "auto"))
+    model: str = field(default_factory=lambda: env("LOGDET_MODEL"))
+    ollama_host: str = field(default_factory=lambda: env("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    ollama_gateway: str = field(default_factory=lambda: env("LOGDET_OLLAMA_GATEWAY"))
+    ollama_api_key: str = field(default_factory=lambda: env("OLLAMA_API_KEY") or auth_key("ollama"))
 
     # pinned "current time" for demos (ISO 8601), so "yesterday 3am" keeps pointing at the sample incident
-    now_override: str = field(default_factory=lambda: _env("LOGDET_NOW"))
+    now_override: str = field(default_factory=lambda: env("LOGDET_NOW"))
 
     # gateway discovery (only meaningful inside a Sprite)
-    discover: bool = field(default_factory=lambda: _env("LOGDET_DISCOVER", "auto") != "0")
+    discover: bool = field(default_factory=lambda: env("LOGDET_DISCOVER", "auto") != "0")
+
+    # public /api/ask quota guard
+    ask_per_ip_per_hour: int = field(default_factory=lambda: int(env("LOGDET_ASK_PER_IP_PER_HOUR", "20")))
+    ask_daily_budget: int = field(default_factory=lambda: int(env("LOGDET_ASK_DAILY_BUDGET", "300")))
 
     @property
     def db_path(self) -> Path:
@@ -113,10 +119,13 @@ class Config:
     def ensure_home(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
 
+    def now(self) -> datetime:
+        """Current time in `tz`: the pinned LOGDET_NOW when set, else the wall clock."""
+        return parse_now(self.now_override, self.tz) or datetime.now(self.tz)
 
-def parse_now(value: str | None, tz: ZoneInfo):
+
+def parse_now(value: str | None, tz: ZoneInfo) -> datetime | None:
     """Parse an ISO 8601 'current time' override; naive values are taken in `tz`. Empty -> None."""
-    from datetime import datetime
     if not value:
         return None
     dt = datetime.fromisoformat(value)
@@ -131,4 +140,4 @@ def retention_cutoff(now_ts: float, days: float) -> float | None:
 
 
 def in_sprite() -> bool:
-    return os.path.isdir("/.sprite") or bool(_env("SPRITE_NAME"))
+    return os.path.isdir("/.sprite") or bool(env("SPRITE_NAME"))

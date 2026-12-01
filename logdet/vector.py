@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from pathlib import Path
 
 from .config import Config
-from .net import PINECONE_API, PINECONE_VERSION, HTTPError, pinecone_gateway, request_json
-
+from .net import HTTPError, pinecone_control, pinecone_gateway, request_json
 
 
 def time_overlap_filter(start: float | None, end: float | None) -> dict | None:
@@ -75,18 +75,13 @@ class PineconeStore:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.ns = cfg.pinecone_namespace
-        gw = pinecone_gateway(cfg)
-        self.via = "gateway" if gw else "direct"
-        if gw:
-            self.base = f"{gw}/indexes/{cfg.pinecone_index}"
-            self.control = gw
-            self.headers = {"X-Pinecone-API-Version": PINECONE_VERSION}
-        elif cfg.pinecone_api_key:
-            self.headers = {"Api-Key": cfg.pinecone_api_key, "X-Pinecone-API-Version": PINECONE_VERSION}
-            self.control = PINECONE_API
-            self.base = ""  # resolved lazily from describe_index
-        else:
+        endpoint = pinecone_control(cfg)
+        if endpoint is None:
             raise RuntimeError("Pinecone needs the Sprites Pinecone connector or PINECONE_API_KEY")
+        self.control, self.headers, via_gateway = endpoint
+        self.via = "gateway" if via_gateway else "direct"
+        # the gateway resolves the index host; in direct mode it is looked up lazily (describe_index)
+        self.base = f"{self.control}/indexes/{cfg.pinecone_index}" if via_gateway else ""
 
     def _host(self) -> str:
         if not self.base:
@@ -118,7 +113,6 @@ class PineconeStore:
 
     def wait_until(self, expected: int, timeout: float = 30.0) -> int:
         """Pinecone serverless is eventually consistent: wait until the namespace shows the upserts."""
-        import time
         deadline, n = time.time() + timeout, 0
         while time.time() < deadline:
             n = self.count()

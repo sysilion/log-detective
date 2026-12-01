@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .analyze import Stats, analyze
-from .config import Config, parse_now, retention_cutoff
+from .config import Config, retention_cutoff
 from .embed import get_embedder
 from .llm import get_llm
 from .parse import parse_lines
@@ -129,7 +129,7 @@ class Detective:
         "now" honours LOGDET_NOW, so a demo pinned in the past never prunes its own dataset.
         """
         days = self.cfg.retention_days if days is None else days
-        now = now or parse_now(self.cfg.now_override, self.cfg.tz) or datetime.now(self.cfg.tz)
+        now = now or self.cfg.now()
         cutoff = retention_cutoff(now.timestamp(), days)
         out = {"days": days, "dry_run": dry_run, "cutoff": cutoff, "events": 0, "chunks": 0, "vectors": 0,
                "cutoff_iso": datetime.fromtimestamp(cutoff, self.cfg.tz).isoformat() if cutoff else None}
@@ -146,7 +146,7 @@ class Detective:
 
         `tr` overrides the range parsed from the question (watch mode passes its lookback window)."""
         t0 = time.time()
-        now = now or parse_now(self.cfg.now_override, self.cfg.tz) or datetime.now(self.cfg.tz)
+        now = now or self.cfg.now()
         tr = tr or parse_time_range(question, now, self.cfg.tz, self.store.time_range())
         stats = analyze(self.store, tr.start_ts, tr.end_ts)
 

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .config import _env, auth_file_path
+from .config import auth_entry, env
 from .ingest import Checkpoints, IncrementalIngestor
 from .net import HTTPError, request_json
 from .parse import ERROR_LEVELS, Event
@@ -38,28 +38,24 @@ DEFAULT_FIELDS = {
 UNIT_TO_MS = {"ms": 1.0, "s": 1000.0, "us": 0.001, "ns": 0.000001}
 
 
-def _auth_entry() -> dict:
-    try:
-        with open(auth_file_path()) as fh:
-            e = json.load(fh).get("elasticsearch") or {}
-        return e if isinstance(e, dict) else {}
-    except (OSError, ValueError):
-        return {}
+def _auth(field_name: str) -> str:
+    """One field of the auth file's "elasticsearch" entry (key, user or password)."""
+    return str(auth_entry("elasticsearch").get(field_name) or "")
 
 
 @dataclass
 class ESConfig:
-    url: str = field(default_factory=lambda: _env("LOGDET_ES_URL").rstrip("/"))
-    index: str = field(default_factory=lambda: _env("LOGDET_ES_INDEX", "logs-*"))
-    ts_field: str = field(default_factory=lambda: _env("LOGDET_ES_TS_FIELD", "@timestamp"))
-    query: str = field(default_factory=lambda: _env("LOGDET_ES_QUERY"))
-    fields_json: str = field(default_factory=lambda: _env("LOGDET_ES_FIELDS"))
-    latency_unit: str = field(default_factory=lambda: _env("LOGDET_ES_LATENCY_UNIT", "ms"))
-    batch: int = field(default_factory=lambda: int(_env("LOGDET_ES_BATCH", "1000")))
-    start: str = field(default_factory=lambda: _env("LOGDET_ES_START"))
-    api_key: str = field(default_factory=lambda: _env("LOGDET_ES_API_KEY") or str(_auth_entry().get("key") or ""))
-    user: str = field(default_factory=lambda: _env("LOGDET_ES_USER") or str(_auth_entry().get("user") or ""))
-    password: str = field(default_factory=lambda: _env("LOGDET_ES_PASSWORD") or str(_auth_entry().get("password") or ""))
+    url: str = field(default_factory=lambda: env("LOGDET_ES_URL").rstrip("/"))
+    index: str = field(default_factory=lambda: env("LOGDET_ES_INDEX", "logs-*"))
+    ts_field: str = field(default_factory=lambda: env("LOGDET_ES_TS_FIELD", "@timestamp"))
+    query: str = field(default_factory=lambda: env("LOGDET_ES_QUERY"))
+    fields_json: str = field(default_factory=lambda: env("LOGDET_ES_FIELDS"))
+    latency_unit: str = field(default_factory=lambda: env("LOGDET_ES_LATENCY_UNIT", "ms"))
+    batch: int = field(default_factory=lambda: int(env("LOGDET_ES_BATCH", "1000")))
+    start: str = field(default_factory=lambda: env("LOGDET_ES_START"))
+    api_key: str = field(default_factory=lambda: env("LOGDET_ES_API_KEY") or _auth("key"))
+    user: str = field(default_factory=lambda: env("LOGDET_ES_USER") or _auth("user"))
+    password: str = field(default_factory=lambda: env("LOGDET_ES_PASSWORD") or _auth("password"))
 
     def headers(self) -> dict:
         if self.api_key:

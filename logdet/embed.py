@@ -6,8 +6,7 @@ import math
 import re
 
 from .config import Config
-from .net import PINECONE_API, PINECONE_VERSION, pinecone_gateway, request_json
-
+from .net import pinecone_control, request_json
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]{1,40}|[가-힣]{1,10}|\d{3}")
 
@@ -43,14 +42,10 @@ class PineconeEmbedder:
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        gw = pinecone_gateway(cfg)
-        if gw:
-            self.url, self.headers = gw + "/embed", {"X-Pinecone-API-Version": PINECONE_VERSION}
-        elif cfg.pinecone_api_key:
-            self.url = PINECONE_API + "/embed"
-            self.headers = {"Api-Key": cfg.pinecone_api_key, "X-Pinecone-API-Version": PINECONE_VERSION}
-        else:
+        endpoint = pinecone_control(cfg)
+        if endpoint is None:
             raise RuntimeError("Pinecone embedder needs the Pinecone connector (on a Sprite) or PINECONE_API_KEY")
+        self.url, self.headers = endpoint[0] + "/embed", endpoint[1]
 
     def embed(self, texts: list[str], kind: str = "passage") -> list[list[float]]:
         out: list[list[float]] = []

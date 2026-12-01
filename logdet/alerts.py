@@ -13,7 +13,8 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Callable
 
-from .config import _env, auth_key
+from .config import auth_key, env
+from .util import is_success
 
 SEVERITY_EMOJI = {"critical": "🚨", "warning": "⚠️", "resolved": "✅", "info": "ℹ️"}
 SEVERITY_COLOR = {"critical": 0xDC2626, "warning": 0xF59E0B, "resolved": 0x16A34A, "info": 0x64748B}
@@ -30,10 +31,10 @@ def targets(file_cfg: dict | None = None) -> dict[str, str]:
     """Configured webhook URLs by type: env > watch-config [alerts] > auth file."""
     fc = file_cfg or {}
     out = {}
-    for kind, env, fkey, akey in (("slack", "LOGDET_SLACK_WEBHOOK", "slack_webhook", "slack"),
+    for kind, var, fkey, akey in (("slack", "LOGDET_SLACK_WEBHOOK", "slack_webhook", "slack"),
                                   ("discord", "LOGDET_DISCORD_WEBHOOK", "discord_webhook", "discord"),
                                   ("webhook", "LOGDET_ALERT_WEBHOOK", "webhook", "webhook")):
-        url = _env(env) or str(fc.get(fkey) or "") or auth_key(akey)
+        url = env(var) or str(fc.get(fkey) or "") or auth_key(akey)
         if url:
             out[kind] = url
     return out
@@ -99,7 +100,7 @@ def build_discord(f: dict, tz, ui_url: str = "") -> dict:
         embed["url"] = ui_url
     if f.get("created"):
         embed["timestamp"] = datetime.fromtimestamp(f["created"], timezone.utc).isoformat()
-    return {"username": "log-detective", "embeds": [embed][:10]}
+    return {"username": "log-detective", "embeds": [embed]}
 
 
 def build_generic(f: dict, tz, ui_url: str = "") -> dict:
@@ -147,6 +148,6 @@ def notify(finding: dict, tz, file_cfg: dict | None = None, ui_url: str = "", lo
         except Exception as e:  # never let alerting break the watch loop
             results[kind] = 0
             log(f"[alerts] {kind}: delivery error {type(e).__name__}")
-        if not 200 <= results[kind] < 300:
+        if not is_success(results[kind]):
             log(f"[alerts] {kind}: delivery failed (HTTP {results[kind]})")
     return results

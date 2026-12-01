@@ -6,9 +6,10 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from . import __version__
 from .config import SPRITES_GATEWAY_LIST, Config, in_sprite
 
-
+USER_AGENT = "log-detective/" + ".".join(__version__.split(".")[:2])
 PINECONE_API = "https://api.pinecone.io"      # Pinecone control plane + inference (direct-key mode)
 PINECONE_VERSION = "2025-04"                   # sent as X-Pinecone-API-Version
 
@@ -20,20 +21,28 @@ class HTTPError(RuntimeError):
         self.body = body
 
 
-def request_json(method: str, url: str, payload: Any = None, headers: dict | None = None,
-                 timeout: float = 60.0) -> Any:
+def _open(method: str, url: str, payload: Any, headers: dict | None, timeout: float, accept: str):
+    """Send one request (JSON body when `payload` is given) and return the open response.
+
+    Error statuses are raised as `HTTPError` carrying the response body."""
+    hdrs = {"Accept": accept, "User-Agent": USER_AGENT}
     data = None
-    hdrs = {"Accept": "application/json", "User-Agent": "log-detective/0.1"}
     if payload is not None:
         data = json.dumps(payload).encode()
         hdrs["Content-Type"] = "application/json"
     hdrs.update(headers or {})
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode() or "null"
+        return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         raise HTTPError(e.code, url, e.read().decode(errors="replace")) from None
+
+
+def request_json(method: str, url: str, payload: Any = None, headers: dict | None = None,
+                 timeout: float = 60.0) -> Any:
+    """One JSON request/response. A body that is not JSON comes back as text; an empty one as None."""
+    with _open(method, url, payload, headers, timeout, "application/json") as resp:
+        raw = resp.read().decode() or "null"
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
@@ -43,18 +52,7 @@ def request_json(method: str, url: str, payload: Any = None, headers: dict | Non
 def stream_lines(method: str, url: str, payload: Any = None, headers: dict | None = None,
                  timeout: float = 120.0):
     """POST/GET and yield the response body line by line (for SSE / NDJSON streaming APIs)."""
-    hdrs = {"Accept": "*/*", "User-Agent": "log-detective/0.1"}
-    data = None
-    if payload is not None:
-        data = json.dumps(payload).encode()
-        hdrs["Content-Type"] = "application/json"
-    hdrs.update(headers or {})
-    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-    try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
-    except urllib.error.HTTPError as e:
-        raise HTTPError(e.code, url, e.read().decode(errors="replace")) from None
-    with resp:
+    with _open(method, url, payload, headers, timeout, "*/*") as resp:
         for raw in resp:
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
             if line:
@@ -133,3 +131,16 @@ def ollama_gateway(cfg: Config) -> str:
 
 def gemini_gateway(cfg: Config) -> str:
     return cfg.gemini_gateway.rstrip("/") or discover_gateways(cfg).get("gemini", "")
+
+
+def pinecone_control(cfg: Config) -> tuple[str, dict, bool] | None:
+    """Where Pinecone control-plane and inference calls go: (base URL, headers, via_gateway).
+
+    The Sprites gateway wins (no key header: the gateway injects the credential); otherwise the direct
+    API with PINECONE_API_KEY. None when neither is configured."""
+    gw = pinecone_gateway(cfg)
+    if gw:
+        return gw, {"X-Pinecone-API-Version": PINECONE_VERSION}, True
+    if cfg.pinecone_api_key:
+        return PINECONE_API, {"Api-Key": cfg.pinecone_api_key, "X-Pinecone-API-Version": PINECONE_VERSION}, False
+    return None

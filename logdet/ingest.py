@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -23,6 +22,7 @@ from typing import Iterable
 
 from .parse import Event, parse_line, parse_lines
 from .store import build_chunks
+from .util import write_json_atomic
 
 CHECKPOINT_FILE = "checkpoints.json"
 
@@ -44,9 +44,7 @@ class Checkpoints:
     def set(self, key: str, value: dict) -> None:
         with self.lock:
             self.data[key] = value
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data, indent=1))
-            os.replace(tmp, self.path)
+            write_json_atomic(self.path, self.data)
 
 
 class IncrementalIngestor:

@@ -38,8 +38,9 @@ from pathlib import Path
 
 from .alerts import notify
 from .analyze import analyze
-from .config import _env, parse_now
+from .config import env
 from .timeparse import TimeRange
+from .util import write_json_atomic
 
 DEFAULT_QUESTION = "Are there any error spikes or latency regressions in the last 15 minutes?"
 
@@ -75,7 +76,7 @@ class WatchConfig:
 
 
 def load_config(home: Path) -> WatchConfig:
-    cands = [_env("LOGDET_WATCH_CONFIG"), str(Path(home) / "logdet.toml"), "logdet.toml", "logdet.json"]
+    cands = [env("LOGDET_WATCH_CONFIG"), str(Path(home) / "logdet.toml"), "logdet.toml", "logdet.json"]
     for c in cands:
         if not c or not os.path.isfile(c):
             continue
@@ -142,13 +143,11 @@ class Watcher:
             self.state = json.loads(self.state_path.read_text())
         except (OSError, ValueError):
             self.state = {}
-        self.ui_url = _env("LOGDET_PUBLIC_URL") or str(self.wcfg.alerts.get("ui_url") or "")
+        self.ui_url = env("LOGDET_PUBLIC_URL") or str(self.wcfg.alerts.get("ui_url") or "")
 
     # ------------------------------------------------------------ persistence
     def _save_state(self) -> None:
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, indent=1))
-        os.replace(tmp, self.state_path)
+        write_json_atomic(self.state_path, self.state)
 
     def _append(self, f: dict) -> None:
         with open(self.findings_path, "a") as fh:
@@ -214,14 +213,14 @@ class Watcher:
         return f
 
     def _deliver(self, f: dict) -> None:
-        if f.get("replay") and _env("LOGDET_ALERT_REPLAY", "0") != "1":
+        if f.get("replay") and env("LOGDET_ALERT_REPLAY", "0") != "1":
             return  # don't page anyone for a simulated replay unless asked to
         self.notify_fn(f, self.cfg.tz, self.wcfg.alerts, self.ui_url, log=self.log)
 
     # ------------------------------------------------------------ loops
     def now_ts(self) -> float:
-        now = parse_now(self.cfg.now_override, self.cfg.tz)
-        return (now.timestamp() if now else time.time())
+        """Epoch seconds of "now" (the pinned LOGDET_NOW when set)."""
+        return self.cfg.now().timestamp()
 
     def run_once(self, db_lock=None) -> list[dict]:
         now = self.now_ts()
