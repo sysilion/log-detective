@@ -1,0 +1,987 @@
+{
+ "prompt": [
+  "QUESTION: 어제 새벽 3시에 왜 느려졌어?",
+  "ANSWER LANGUAGE: Korean",
+  "TIME WINDOW: 2026-11-23 02:30 -> 2026-11-23 04:00 (Asia/Seoul)",
+  "WINDOW: requests=6393 errors=516 error_rate=8.1% p50=58ms p95=3.1s p99=3.2s",
+  "BASELINE (preceding period): requests=6391 error_rate=0.1% p50=46ms p95=141ms",
+  "ANOMALY: 02:59:00 -> 03:27:00, peak p95=3.2s at 03:07:00, peak 5xx rate=38%",
+  "TOP ERROR SIGNATURES (window vs baseline):",
+  "- [NEW] 515x first@02:59:51 (checkout-service.jsonl): HikariPool-<n> - Connection is not available, request timed out after <n>ms.",
+  "- [NEW] 272x first@02:59:48 (nginx_access.log): GET /api/cart -> 5xx",
+  "- [x133.0] 133x first@03:00:01 (nginx_access.log): POST /api/checkout -> 5xx",
+  "- [x110.0] 110x first@03:00:12 (nginx_access.log): POST /api/login -> 5xx",
+  "- [NEW] 49x first@03:00:00 (checkout-service.jsonl): HikariPool-<n> - pool stats (total=<n>, active=<n>, idle=<n>, waiting=<n>)",
+  "- [NEW] 1x first@03:00:41 (checkout-service.jsonl): HikariPool-<n> - Thread starvation or clock leap detected (housekeeper delta=<n>s).",
+  "SLOWEST ENDPOINTS: /api/cart p95 3.2s (baseline 110ms); /api/login p95 3.2s (baseline 139ms); /api/checkout p95 3.2s (baseline 215ms)",
+  "CHANGE EVENTS (deploys/jobs/restarts, from 30 min before the window):",
+  "- 02:15:00 checkout-service.jsonl: cron job cleanup_expired_sessions started",
+  "- 02:15:04 checkout-service.jsonl: cron job cleanup_expired_sessions finished in 3.8s (deleted=412)",
+  "- 02:57:03 checkout-service.jsonl: scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)",
+  "- 03:15:00 checkout-service.jsonl: cron job cleanup_expired_sessions started",
+  "- 03:15:04 checkout-service.jsonl: cron job cleanup_expired_sessions finished in 3.8s (deleted=412)",
+  "- 03:24:10 checkout-service.jsonl: scheduler: job nightly_sales_report finished in 1627s (rows=1284331)",
+  "EVIDENCE LOG LINES (cite as [E#]):",
+  "[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)\"}",
+  "[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.created_at",
+  "[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229",
+  "[E4] checkout-service.jsonl:1819 {\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"d8101f7652f060d1\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E5] nginx_access.log:12792 10.1.229.151 - - [23/Nov/2026:03:00:01 +0900] \"POST /api/checkout HTTP/1.1\" 503 669 \"-\" \"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)\" rt=3.103",
+  "[E6] postgres.log:87 2026-11-23 03:00:10.491 +09:00 [4105] LOG:  duration: 44451.482 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.created_at",
+  "[E7] nginx_access.log:12809 10.0.236.118 - - [23/Nov/2026:03:00:12 +0900] \"POST /api/login HTTP/1.1\" 504 3960 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.157",
+  "[E8] checkout-service.jsonl:2112 {\"ts\": \"2026-11-23T03:10:07.373+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"d196a98476932a32\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E9] checkout-service.jsonl:2166 {\"ts\": \"2026-11-23T03:12:01.254+09:00\", \"level\": \"WARN\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - pool stats (total=50, active=50, idle=0, waiting=24)\"}",
+  "[E10] checkout-service.jsonl:2167 {\"ts\": \"2026-11-23T03:12:01.448+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/login\", \"request_id\": \"0664f336eb28140f\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E11] checkout-service.jsonl:2168 {\"ts\": \"2026-11-23T03:12:05.470+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"3aef889bd1274d5b\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E12] checkout-service.jsonl:2203 {\"ts\": \"2026-11-23T03:14:01.075+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/login\", \"request_id\": \"290806a4ca2a95ac\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E13] checkout-service.jsonl:2204 {\"ts\": \"2026-11-23T03:14:03.901+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"c1b9597679f6b252\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "[E14] checkout-service.jsonl:2205 {\"ts\": \"2026-11-23T03:14:04.916+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/checkout\", \"request_id\": \"f08b127e75a29eaa\", \"exception\": \"java.sql.SQLTransientConnectionException\"}"
+ ],
+ "retrieved_scores": [
+  0.362492,
+  0.356642,
+  0.356092,
+  0.355727,
+  0.354319,
+  0.351246,
+  0.351168,
+  0.347919
+ ],
+ "rule_based": {
+  "answer": [
+   "02:59~03:27 사이 p95 지연이 141ms → 3.2s(약 23배)로 치솟았고 5xx 비율은 최대 38%였습니다.",
+   "",
+   "새로 나타난 에러:",
+   "- 02:59 515x HikariPool-<n> - Connection is not available, request timed out after <n>ms.",
+   "- 02:59 272x GET /api/cart -> 5xx",
+   "- 03:00 49x HikariPool-<n> - pool stats (total=<n>, active=<n>, idle=<n>, waiting=<n>)",
+   "",
+   "가설: 이상 직전 02:57 'scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)' [E1] 이벤트가 원인일 가능성이 높습니다(신뢰도: 중간).",
+   "",
+   "근거:",
+   "[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource",
+   "[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order",
+   "[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229",
+   "[E4] checkout-service.jsonl:1819 {\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out a",
+   "[E5] nginx_access.log:12792 10.1.229.151 - - [23/Nov/2026:03:00:01 +0900] \"POST /api/checkout HTTP/1.1\" 503 669 \"-\" \"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)\" rt=3.103",
+   "[E6] postgres.log:87 2026-11-23 03:00:10.491 +09:00 [4105] LOG:  duration: 44451.482 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order"
+  ],
+  "embed": "hash",
+  "evidence": [
+   {
+    "cite": "E1",
+    "line": "{\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)\"}",
+    "lineno": 1793,
+    "source": "checkout-service.jsonl",
+    "ts": 1795370223.0,
+    "why": "change event before anomaly"
+   },
+   {
+    "cite": "E2",
+    "line": "2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.created_at",
+    "lineno": 85,
+    "source": "postgres.log",
+    "ts": 1795370376.774,
+    "why": "slow operation (>5s)"
+   },
+   {
+    "cite": "E3",
+    "line": "10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229",
+    "lineno": 12781,
+    "source": "nginx_access.log",
+    "ts": 1795370388.0,
+    "why": "first occurrence of new error signature"
+   },
+   {
+    "cite": "E4",
+    "line": "{\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"d8101f7652f060d1\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 1819,
+    "source": "checkout-service.jsonl",
+    "ts": 1795370391.377,
+    "why": "first occurrence of new error signature"
+   },
+   {
+    "cite": "E5",
+    "line": "10.1.229.151 - - [23/Nov/2026:03:00:01 +0900] \"POST /api/checkout HTTP/1.1\" 503 669 \"-\" \"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)\" rt=3.103",
+    "lineno": 12792,
+    "source": "nginx_access.log",
+    "ts": 1795370401.0,
+    "why": "first occurrence of error signature"
+   },
+   {
+    "cite": "E6",
+    "line": "2026-11-23 03:00:10.491 +09:00 [4105] LOG:  duration: 44451.482 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.created_at",
+    "lineno": 87,
+    "source": "postgres.log",
+    "ts": 1795370410.491,
+    "why": "slow operation (>5s)"
+   },
+   {
+    "cite": "E7",
+    "line": "10.0.236.118 - - [23/Nov/2026:03:00:12 +0900] \"POST /api/login HTTP/1.1\" 504 3960 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.157",
+    "lineno": 12809,
+    "source": "nginx_access.log",
+    "ts": 1795370412.0,
+    "why": "first occurrence of error signature"
+   },
+   {
+    "cite": "E8",
+    "line": "{\"ts\": \"2026-11-23T03:10:07.373+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"d196a98476932a32\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2112,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371007.373,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E9",
+    "line": "{\"ts\": \"2026-11-23T03:12:01.254+09:00\", \"level\": \"WARN\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - pool stats (total=50, active=50, idle=0, waiting=24)\"}",
+    "lineno": 2166,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371121.254,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E10",
+    "line": "{\"ts\": \"2026-11-23T03:12:01.448+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/login\", \"request_id\": \"0664f336eb28140f\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2167,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371121.448,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E11",
+    "line": "{\"ts\": \"2026-11-23T03:12:05.470+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"3aef889bd1274d5b\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2168,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371125.47,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E12",
+    "line": "{\"ts\": \"2026-11-23T03:14:01.075+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/login\", \"request_id\": \"290806a4ca2a95ac\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2203,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371241.075,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E13",
+    "line": "{\"ts\": \"2026-11-23T03:14:03.901+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"c1b9597679f6b252\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2204,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371243.901,
+    "why": "retrieved chunk (score 0.36)"
+   },
+   {
+    "cite": "E14",
+    "line": "{\"ts\": \"2026-11-23T03:14:04.916+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/checkout\", \"request_id\": \"f08b127e75a29eaa\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+    "lineno": 2205,
+    "source": "checkout-service.jsonl",
+    "ts": 1795371244.916,
+    "why": "retrieved chunk (score 0.36)"
+   }
+  ],
+  "llm": "rule-based (no LLM)",
+  "llm_error": null,
+  "question": "어제 새벽 3시에 왜 느려졌어?",
+  "range": {
+   "end": "2026-11-23T04:00:00+09:00",
+   "explicit": true,
+   "label": "2026-11-23 03:00",
+   "start": "2026-11-23T02:30:00+09:00"
+  },
+  "retrieval_error": null,
+  "retrieved": [
+   {
+    "id": "259d585cc94e7dee67e92d99",
+    "score": 0.362,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795371120.0
+   },
+   {
+    "id": "ef415ef93b537d4a6a57a37d",
+    "score": 0.357,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795371240.0
+   },
+   {
+    "id": "c49cce0cf2c741c631298f19",
+    "score": 0.356,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795371000.0
+   },
+   {
+    "id": "1135e2316e2c854c591dd361",
+    "score": 0.356,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795370400.0
+   },
+   {
+    "id": "30aa2cf02e339ef8393c14ec",
+    "score": 0.354,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795370640.0
+   },
+   {
+    "id": "3c1c579cefacc613e33e1098",
+    "score": 0.351,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795371360.0
+   },
+   {
+    "id": "1b432ad11149d142211f206b",
+    "score": 0.351,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795370880.0
+   },
+   {
+    "id": "dd9607f5ae268fb1d4ab7b20",
+    "score": 0.348,
+    "source": "checkout-service.jsonl",
+    "ts_start": 1795371600.0
+   }
+  ],
+  "stats": {
+   "anomaly": {
+    "bad_minutes": 28,
+    "end": 1795372020,
+    "peak": 1795370820,
+    "peak_error_rate": 0.38333333333333336,
+    "peak_p95": 3240.0,
+    "start": 1795370340
+   },
+   "baseline": {
+    "end": 1795368600.0,
+    "error_rate": 0.0006258801439524331,
+    "errors": 4,
+    "lines": 7319,
+    "p50": 46.0,
+    "p95": 141.0,
+    "p99": 202.0,
+    "requests": 6391,
+    "start": 1795363200.0
+   },
+   "changes": [
+    {
+     "id": 1364,
+     "lineno": 1364,
+     "msg": "cron job cleanup_expired_sessions started",
+     "source": "checkout-service.jsonl",
+     "ts": 1795367700.0
+    },
+    {
+     "id": 1368,
+     "lineno": 1368,
+     "msg": "cron job cleanup_expired_sessions finished in 3.8s (deleted=412)",
+     "source": "checkout-service.jsonl",
+     "ts": 1795367704.0
+    },
+    {
+     "id": 1793,
+     "lineno": 1793,
+     "msg": "scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)",
+     "source": "checkout-service.jsonl",
+     "ts": 1795370223.0
+    },
+    {
+     "id": 2230,
+     "lineno": 2230,
+     "msg": "cron job cleanup_expired_sessions started",
+     "source": "checkout-service.jsonl",
+     "ts": 1795371300.0
+    },
+    {
+     "id": 2235,
+     "lineno": 2235,
+     "msg": "cron job cleanup_expired_sessions finished in 3.8s (deleted=412)",
+     "source": "checkout-service.jsonl",
+     "ts": 1795371304.0
+    },
+    {
+     "id": 2464,
+     "lineno": 2464,
+     "msg": "scheduler: job nightly_sales_report finished in 1627s (rows=1284331)",
+     "source": "checkout-service.jsonl",
+     "ts": 1795371850.0
+    }
+   ],
+   "paths": [
+    {
+     "base_p95": 110.0,
+     "n": 1441,
+     "p95": 3207.0,
+     "path": "/api/cart"
+    },
+    {
+     "base_p95": 139.0,
+     "n": 607,
+     "p95": 3191.0,
+     "path": "/api/login"
+    },
+    {
+     "base_p95": 215.0,
+     "n": 839,
+     "p95": 3204.0,
+     "path": "/api/checkout"
+    },
+    {
+     "base_p95": 63.0,
+     "n": 2839,
+     "p95": 118.0,
+     "path": "/api/products/:id"
+    },
+    {
+     "base_p95": 4.0,
+     "n": 667,
+     "p95": 4.0,
+     "path": "/healthz"
+    }
+   ],
+   "signatures": [
+    {
+     "base_count": 0,
+     "count": 515,
+     "first_event_id": 1819,
+     "first_ts": 1795370391.377,
+     "level": "ERROR",
+     "new": true,
+     "ratio": null,
+     "sig": "HikariPool-<n> - Connection is not available, request timed out after <n>ms.",
+     "source": "checkout-service.jsonl"
+    },
+    {
+     "base_count": 0,
+     "count": 272,
+     "first_event_id": 16922,
+     "first_ts": 1795370388.0,
+     "level": "ERROR",
+     "new": true,
+     "ratio": null,
+     "sig": "GET /api/cart -> 5xx",
+     "source": "nginx_access.log"
+    },
+    {
+     "base_count": 1,
+     "count": 133,
+     "first_event_id": 16933,
+     "first_ts": 1795370401.0,
+     "level": "ERROR",
+     "new": false,
+     "ratio": 133.0,
+     "sig": "POST /api/checkout -> 5xx",
+     "source": "nginx_access.log"
+    },
+    {
+     "base_count": 1,
+     "count": 110,
+     "first_event_id": 16950,
+     "first_ts": 1795370412.0,
+     "level": "ERROR",
+     "new": false,
+     "ratio": 110.00000000000001,
+     "sig": "POST /api/login -> 5xx",
+     "source": "nginx_access.log"
+    },
+    {
+     "base_count": 0,
+     "count": 49,
+     "first_event_id": 1821,
+     "first_ts": 1795370400.711,
+     "level": "WARN",
+     "new": true,
+     "ratio": null,
+     "sig": "HikariPool-<n> - pool stats (total=<n>, active=<n>, idle=<n>, waiting=<n>)",
+     "source": "checkout-service.jsonl"
+    },
+    {
+     "base_count": 0,
+     "count": 1,
+     "first_event_id": 1847,
+     "first_ts": 1795370441.0,
+     "level": "WARN",
+     "new": true,
+     "ratio": null,
+     "sig": "HikariPool-<n> - Thread starvation or clock leap detected (housekeeper delta=<n>s).",
+     "source": "checkout-service.jsonl"
+    },
+    {
+     "base_count": 7,
+     "count": 6,
+     "first_event_id": 1634,
+     "first_ts": 1795369272.0,
+     "level": "WARN",
+     "new": false,
+     "ratio": 0.8571428571428572,
+     "sig": "cache miss ratio high for product_catalog (<n>)",
+     "source": "checkout-service.jsonl"
+    },
+    {
+     "base_count": 1,
+     "count": 1,
+     "first_event_id": 15564,
+     "first_ts": 1795369221.0,
+     "level": "ERROR",
+     "new": false,
+     "ratio": 1.0,
+     "sig": "GET /api/products/<n> -> 5xx",
+     "source": "nginx_access.log"
+    }
+   ],
+   "timeline": [
+    {
+     "err": 0,
+     "n": 70,
+     "p95": 164.0,
+     "t": 1795368600
+    },
+    {
+     "err": 0,
+     "n": 62,
+     "p95": 117.0,
+     "t": 1795368660
+    },
+    {
+     "err": 0,
+     "n": 64,
+     "p95": 124.0,
+     "t": 1795368720
+    },
+    {
+     "err": 0,
+     "n": 63,
+     "p95": 144.0,
+     "t": 1795368780
+    },
+    {
+     "err": 0,
+     "n": 79,
+     "p95": 134.0,
+     "t": 1795368840
+    },
+    {
+     "err": 0,
+     "n": 67,
+     "p95": 124.0,
+     "t": 1795368900
+    },
+    {
+     "err": 0,
+     "n": 75,
+     "p95": 146.0,
+     "t": 1795368960
+    },
+    {
+     "err": 0,
+     "n": 65,
+     "p95": 111.0,
+     "t": 1795369020
+    },
+    {
+     "err": 0,
+     "n": 59,
+     "p95": 202.0,
+     "t": 1795369080
+    },
+    {
+     "err": 0,
+     "n": 61,
+     "p95": 162.0,
+     "t": 1795369140
+    },
+    {
+     "err": 1,
+     "n": 58,
+     "p95": 163.0,
+     "t": 1795369200
+    },
+    {
+     "err": 0,
+     "n": 69,
+     "p95": 141.0,
+     "t": 1795369260
+    },
+    {
+     "err": 0,
+     "n": 79,
+     "p95": 135.0,
+     "t": 1795369320
+    },
+    {
+     "err": 0,
+     "n": 71,
+     "p95": 120.0,
+     "t": 1795369380
+    },
+    {
+     "err": 0,
+     "n": 77,
+     "p95": 139.0,
+     "t": 1795369440
+    },
+    {
+     "err": 0,
+     "n": 58,
+     "p95": 168.0,
+     "t": 1795369500
+    },
+    {
+     "err": 0,
+     "n": 59,
+     "p95": 142.0,
+     "t": 1795369560
+    },
+    {
+     "err": 0,
+     "n": 62,
+     "p95": 98.0,
+     "t": 1795369620
+    },
+    {
+     "err": 0,
+     "n": 63,
+     "p95": 112.0,
+     "t": 1795369680
+    },
+    {
+     "err": 0,
+     "n": 66,
+     "p95": 108.0,
+     "t": 1795369740
+    },
+    {
+     "err": 0,
+     "n": 68,
+     "p95": 116.0,
+     "t": 1795369800
+    },
+    {
+     "err": 0,
+     "n": 76,
+     "p95": 120.0,
+     "t": 1795369860
+    },
+    {
+     "err": 0,
+     "n": 67,
+     "p95": 162.0,
+     "t": 1795369920
+    },
+    {
+     "err": 0,
+     "n": 76,
+     "p95": 116.0,
+     "t": 1795369980
+    },
+    {
+     "err": 0,
+     "n": 72,
+     "p95": 147.0,
+     "t": 1795370040
+    },
+    {
+     "err": 0,
+     "n": 72,
+     "p95": 122.0,
+     "t": 1795370100
+    },
+    {
+     "err": 0,
+     "n": 71,
+     "p95": 148.0,
+     "t": 1795370160
+    },
+    {
+     "err": 0,
+     "n": 75,
+     "p95": 163.0,
+     "t": 1795370220
+    },
+    {
+     "err": 0,
+     "n": 78,
+     "p95": 190.0,
+     "t": 1795370280
+    },
+    {
+     "err": 1,
+     "n": 72,
+     "p95": 3091.0,
+     "t": 1795370340
+    },
+    {
+     "err": 24,
+     "n": 87,
+     "p95": 3180.0,
+     "t": 1795370400
+    },
+    {
+     "err": 22,
+     "n": 61,
+     "p95": 3236.0,
+     "t": 1795370460
+    },
+    {
+     "err": 17,
+     "n": 66,
+     "p95": 3198.0,
+     "t": 1795370520
+    },
+    {
+     "err": 23,
+     "n": 75,
+     "p95": 3211.0,
+     "t": 1795370580
+    },
+    {
+     "err": 19,
+     "n": 66,
+     "p95": 3208.0,
+     "t": 1795370640
+    },
+    {
+     "err": 25,
+     "n": 83,
+     "p95": 3225.0,
+     "t": 1795370700
+    },
+    {
+     "err": 26,
+     "n": 76,
+     "p95": 3214.0,
+     "t": 1795370760
+    },
+    {
+     "err": 19,
+     "n": 66,
+     "p95": 3240.0,
+     "t": 1795370820
+    },
+    {
+     "err": 22,
+     "n": 85,
+     "p95": 3202.0,
+     "t": 1795370880
+    },
+    {
+     "err": 26,
+     "n": 77,
+     "p95": 3218.0,
+     "t": 1795370940
+    },
+    {
+     "err": 21,
+     "n": 68,
+     "p95": 3236.0,
+     "t": 1795371000
+    },
+    {
+     "err": 23,
+     "n": 60,
+     "p95": 3233.0,
+     "t": 1795371060
+    },
+    {
+     "err": 15,
+     "n": 59,
+     "p95": 3226.0,
+     "t": 1795371120
+    },
+    {
+     "err": 15,
+     "n": 61,
+     "p95": 3216.0,
+     "t": 1795371180
+    },
+    {
+     "err": 24,
+     "n": 80,
+     "p95": 3213.0,
+     "t": 1795371240
+    },
+    {
+     "err": 23,
+     "n": 65,
+     "p95": 3240.0,
+     "t": 1795371300
+    },
+    {
+     "err": 24,
+     "n": 83,
+     "p95": 3199.0,
+     "t": 1795371360
+    },
+    {
+     "err": 17,
+     "n": 71,
+     "p95": 3199.0,
+     "t": 1795371420
+    },
+    {
+     "err": 13,
+     "n": 69,
+     "p95": 3214.0,
+     "t": 1795371480
+    },
+    {
+     "err": 24,
+     "n": 72,
+     "p95": 3201.0,
+     "t": 1795371540
+    },
+    {
+     "err": 15,
+     "n": 65,
+     "p95": 3215.0,
+     "t": 1795371600
+    },
+    {
+     "err": 24,
+     "n": 74,
+     "p95": 3222.0,
+     "t": 1795371660
+    },
+    {
+     "err": 14,
+     "n": 57,
+     "p95": 3159.0,
+     "t": 1795371720
+    },
+    {
+     "err": 16,
+     "n": 63,
+     "p95": 3220.0,
+     "t": 1795371780
+    },
+    {
+     "err": 14,
+     "n": 65,
+     "p95": 3209.0,
+     "t": 1795371840
+    },
+    {
+     "err": 8,
+     "n": 80,
+     "p95": 3219.0,
+     "t": 1795371900
+    },
+    {
+     "err": 1,
+     "n": 83,
+     "p95": 3007.0,
+     "t": 1795371960
+    },
+    {
+     "err": 0,
+     "n": 62,
+     "p95": 115.0,
+     "t": 1795372020
+    },
+    {
+     "err": 0,
+     "n": 61,
+     "p95": 105.0,
+     "t": 1795372080
+    },
+    {
+     "err": 0,
+     "n": 76,
+     "p95": 139.0,
+     "t": 1795372140
+    },
+    {
+     "err": 0,
+     "n": 70,
+     "p95": 175.0,
+     "t": 1795372200
+    },
+    {
+     "err": 0,
+     "n": 71,
+     "p95": 136.0,
+     "t": 1795372260
+    },
+    {
+     "err": 0,
+     "n": 75,
+     "p95": 112.0,
+     "t": 1795372320
+    },
+    {
+     "err": 0,
+     "n": 69,
+     "p95": 126.0,
+     "t": 1795372380
+    },
+    {
+     "err": 0,
+     "n": 61,
+     "p95": 141.0,
+     "t": 1795372440
+    },
+    {
+     "err": 0,
+     "n": 74,
+     "p95": 122.0,
+     "t": 1795372500
+    },
+    {
+     "err": 0,
+     "n": 81,
+     "p95": 121.0,
+     "t": 1795372560
+    },
+    {
+     "err": 0,
+     "n": 74,
+     "p95": 119.0,
+     "t": 1795372620
+    },
+    {
+     "err": 0,
+     "n": 77,
+     "p95": 158.0,
+     "t": 1795372680
+    },
+    {
+     "err": 0,
+     "n": 84,
+     "p95": 123.0,
+     "t": 1795372740
+    },
+    {
+     "err": 0,
+     "n": 78,
+     "p95": 151.0,
+     "t": 1795372800
+    },
+    {
+     "err": 0,
+     "n": 66,
+     "p95": 138.0,
+     "t": 1795372860
+    },
+    {
+     "err": 0,
+     "n": 67,
+     "p95": 118.0,
+     "t": 1795372920
+    },
+    {
+     "err": 0,
+     "n": 82,
+     "p95": 133.0,
+     "t": 1795372980
+    },
+    {
+     "err": 0,
+     "n": 72,
+     "p95": 133.0,
+     "t": 1795373040
+    },
+    {
+     "err": 0,
+     "n": 74,
+     "p95": 111.0,
+     "t": 1795373100
+    },
+    {
+     "err": 0,
+     "n": 69,
+     "p95": 121.0,
+     "t": 1795373160
+    },
+    {
+     "err": 0,
+     "n": 63,
+     "p95": 167.0,
+     "t": 1795373220
+    },
+    {
+     "err": 0,
+     "n": 76,
+     "p95": 145.0,
+     "t": 1795373280
+    },
+    {
+     "err": 0,
+     "n": 70,
+     "p95": 132.0,
+     "t": 1795373340
+    },
+    {
+     "err": 0,
+     "n": 88,
+     "p95": 153.0,
+     "t": 1795373400
+    },
+    {
+     "err": 0,
+     "n": 88,
+     "p95": 107.0,
+     "t": 1795373460
+    },
+    {
+     "err": 0,
+     "n": 79,
+     "p95": 138.0,
+     "t": 1795373520
+    },
+    {
+     "err": 0,
+     "n": 61,
+     "p95": 140.0,
+     "t": 1795373580
+    },
+    {
+     "err": 0,
+     "n": 75,
+     "p95": 122.0,
+     "t": 1795373640
+    },
+    {
+     "err": 0,
+     "n": 70,
+     "p95": 168.0,
+     "t": 1795373700
+    },
+    {
+     "err": 0,
+     "n": 77,
+     "p95": 134.0,
+     "t": 1795373760
+    },
+    {
+     "err": 0,
+     "n": 79,
+     "p95": 144.0,
+     "t": 1795373820
+    },
+    {
+     "err": 0,
+     "n": 79,
+     "p95": 117.0,
+     "t": 1795373880
+    },
+    {
+     "err": 0,
+     "n": 74,
+     "p95": 138.0,
+     "t": 1795373940
+    }
+   ],
+   "window": {
+    "end": 1795374000.0,
+    "error_rate": 0.08071328015016424,
+    "errors": 516,
+    "lines": 7906,
+    "p50": 58.0,
+    "p95": 3150.0,
+    "p99": 3232.0,
+    "requests": 6393,
+    "start": 1795368600.0
+   }
+  },
+  "vector": "local"
+ },
+ "system_prompt_sha256": "c6eb08756432b9af0f4165dab5c9a575b9b2fa434ea9fbc272f1ff2c0119f514"
+}

@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import sys
 import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -82,6 +83,7 @@ def test_replay_detects_incident_within_two_minutes(det, watcher):
     assert not watcher.sent  # replays don't page anyone by default
 
 
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib needs Python 3.11+ (JSON config works on 3.10)")
 def test_load_toml_config(tmp_path, monkeypatch):
     p = tmp_path / "logdet.toml"
     p.write_text('[alerts]\nui_url = "https://x"\n\n[[watch]]\nname = "api"\ninterval = "30s"\nlookback = "10m"\n'

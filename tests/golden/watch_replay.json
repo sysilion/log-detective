@@ -1,0 +1,295 @@
+{
+ "discord": [
+  {
+   "embeds": [
+    {
+     "color": 16096779,
+     "description": "Between 02:59 and 03:01, p95 latency rose from 145ms to 3.2s (~22x) and the 5xx rate peaked at 28%.\n\nNew error signatures:\n- 02:59 25x HikariPool-<n> - Connection is not available, request timed out after <n>ms.\n- 02:59 11x GET /api/cart -> 5xx\n- 03:00 7x POST /api/checkout -> 5xx\n\nHypothesis: right before the anomaly, 02:57 'scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)' [E1] is the most likely trigger (confidence: medium).\n\nEvidence:\n[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource\n[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order\n[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229\n[E4] checkout-service.jsonl:1819 {\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out a\n[E5] nginx_access.log:12790 10.3.133.244 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 247 \"-\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\" rt=3.067\n[E6] nginx_access.log:12791 10.1.127.21 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 1836 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.180",
+     "fields": [
+      {
+       "inline": true,
+       "name": "Severity",
+       "value": "warning"
+      },
+      {
+       "inline": true,
+       "name": "Window",
+       "value": "2026-11-23 02:46 → 03:01 Asia/Seoul"
+      },
+      {
+       "name": "Why",
+       "value": "4 new error signature(s): HikariPool-<n> - Connection is not available, request timed out after <n>ms.; GET /api/cart -> 5xx; 2 anomalous minute(s) since 02:59, peak p95 3180ms"
+      },
+      {
+       "name": "Cited lines",
+       "value": "```[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)\"}\n[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.cre\n[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229```"
+      }
+     ],
+     "timestamp": "2026-11-22T18:00:00+00:00",
+     "title": "⚠️ Warning: checkout-health",
+     "url": "https://ui.example"
+    }
+   ],
+   "username": "log-detective"
+  },
+  {
+   "embeds": [
+    {
+     "color": 1483594,
+     "description": "checkout-health: metrics are back within thresholds.",
+     "fields": [
+      {
+       "inline": true,
+       "name": "Severity",
+       "value": "resolved"
+      },
+      {
+       "inline": true,
+       "name": "Window",
+       "value": "2026-11-23 03:01 → 03:38 Asia/Seoul"
+      },
+      {
+       "name": "Why",
+       "value": "back to normal after 37 min"
+      }
+     ],
+     "timestamp": "2026-11-22T18:00:00+00:00",
+     "title": "✅ Resolved: checkout-health",
+     "url": "https://ui.example"
+    }
+   ],
+   "username": "log-detective"
+  }
+ ],
+ "findings": [
+  {
+   "at": 1795370460.0,
+   "evidence": [
+    {
+     "cite": "E1",
+     "line": "{\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)\"}",
+     "lineno": 1793,
+     "source": "checkout-service.jsonl",
+     "ts": 1795370223.0
+    },
+    {
+     "cite": "E2",
+     "line": "2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.created_at",
+     "lineno": 85,
+     "source": "postgres.log",
+     "ts": 1795370376.774
+    },
+    {
+     "cite": "E3",
+     "line": "10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229",
+     "lineno": 12781,
+     "source": "nginx_access.log",
+     "ts": 1795370388.0
+    },
+    {
+     "cite": "E4",
+     "line": "{\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"d8101f7652f060d1\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+     "lineno": 1819,
+     "source": "checkout-service.jsonl",
+     "ts": 1795370391.377
+    },
+    {
+     "cite": "E5",
+     "line": "10.3.133.244 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 247 \"-\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\" rt=3.067",
+     "lineno": 12790,
+     "source": "nginx_access.log",
+     "ts": 1795370400.0
+    },
+    {
+     "cite": "E6",
+     "line": "10.1.127.21 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 1836 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.180",
+     "lineno": 12791,
+     "source": "nginx_access.log",
+     "ts": 1795370400.0
+    },
+    {
+     "cite": "E7",
+     "line": "10.1.229.151 - - [23/Nov/2026:03:00:01 +0900] \"POST /api/checkout HTTP/1.1\" 503 669 \"-\" \"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)\" rt=3.103",
+     "lineno": 12792,
+     "source": "nginx_access.log",
+     "ts": 1795370401.0
+    },
+    {
+     "cite": "E8",
+     "line": "{\"ts\": \"2026-11-23T03:00:03.172+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"f9c3f01797b948ad\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+     "lineno": 1822,
+     "source": "checkout-service.jsonl",
+     "ts": 1795370403.172
+    }
+   ],
+   "first_ts": 1795370340,
+   "incident": "3e753f0565",
+   "llm": "rule-based (no LLM)",
+   "llm_fallback": false,
+   "question": "Are there any error spikes or latency regressions in the last 15 minutes?",
+   "reasons": [
+    "4 new error signature(s): HikariPool-<n> - Connection is not available, request timed out after <n>ms.; GET /api/cart -> 5xx",
+    "2 anomalous minute(s) since 02:59, peak p95 3180ms"
+   ],
+   "replay": true,
+   "severity": "warning",
+   "summary": [
+    "Between 02:59 and 03:01, p95 latency rose from 145ms to 3.2s (~22x) and the 5xx rate peaked at 28%.",
+    "",
+    "New error signatures:",
+    "- 02:59 25x HikariPool-<n> - Connection is not available, request timed out after <n>ms.",
+    "- 02:59 11x GET /api/cart -> 5xx",
+    "- 03:00 7x POST /api/checkout -> 5xx",
+    "",
+    "Hypothesis: right before the anomaly, 02:57 'scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)' [E1] is the most likely trigger (confidence: medium).",
+    "",
+    "Evidence:",
+    "[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource",
+    "[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order",
+    "[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229",
+    "[E4] checkout-service.jsonl:1819 {\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out a",
+    "[E5] nginx_access.log:12790 10.3.133.244 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 247 \"-\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\" rt=3.067",
+    "[E6] nginx_access.log:12791 10.1.127.21 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 1836 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.180"
+   ],
+   "type": "alert",
+   "watch": "checkout-health",
+   "window": [
+    1795369560.0,
+    1795370460.0
+   ]
+  },
+  {
+   "at": 1795372680.0,
+   "evidence": [],
+   "incident": "3e753f0565",
+   "reasons": [
+    "back to normal after 37 min"
+   ],
+   "replay": true,
+   "severity": "resolved",
+   "summary": [
+    "checkout-health: metrics are back within thresholds."
+   ],
+   "type": "resolved",
+   "watch": "checkout-health",
+   "window": [
+    1795370460.0,
+    1795372680.0
+   ]
+  }
+ ],
+ "open_incidents": {},
+ "slack": [
+  {
+   "blocks": [
+    {
+     "text": {
+      "emoji": true,
+      "text": "⚠️ Warning: checkout-health",
+      "type": "plain_text"
+     },
+     "type": "header"
+    },
+    {
+     "fields": [
+      {
+       "text": "*Severity*\nwarning",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Window*\n2026-11-23 02:46 → 03:01 Asia/Seoul",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Why*\n4 new error signature(s): HikariPool-<n> - Connection is not available, request timed out after <n>ms.; GET /api/cart -> 5xx; 2 anomalous minute(s) since 02:59, peak p95 3180ms",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Model*\nrule-based (no LLM)",
+       "type": "mrkdwn"
+      }
+     ],
+     "type": "section"
+    },
+    {
+     "text": {
+      "text": "Between 02:59 and 03:01, p95 latency rose from 145ms to 3.2s (~22x) and the 5xx rate peaked at 28%.\n\nNew error signatures:\n- 02:59 25x HikariPool-<n> - Connection is not available, request timed out after <n>ms.\n- 02:59 11x GET /api/cart -> 5xx\n- 03:00 7x POST /api/checkout -> 5xx\n\nHypothesis: right before the anomaly, 02:57 'scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)' [E1] is the most likely trigger (confidence: medium).\n\nEvidence:\n[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource\n[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order\n[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229\n[E4] checkout-service.jsonl:1819 {\"ts\": \"2026-11-23T02:59:51.377+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out a\n[E5] nginx_access.log:12790 10.3.133.244 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 247 \"-\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64)\" rt=3.067\n[E6] nginx_access.log:12791 10.1.127.21 - - [23/Nov/2026:03:00:00 +0900] \"GET /api/cart HTTP/1.1\" 503 1836 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=3.180",
+      "type": "mrkdwn"
+     },
+     "type": "section"
+    },
+    {
+     "text": {
+      "text": "```[E1] checkout-service.jsonl:1793 {\"ts\": \"2026-11-23T02:57:03.000+09:00\", \"level\": \"INFO\", \"service\": \"scheduler\", \"msg\": \"scheduler: job nightly_sales_report started (parallelism=48, datasource=HikariPool-1 shared, range=2026-10-01..now)\"}\n[E2] postgres.log:85 2026-11-23 02:59:36.774 +09:00 [4128] LOG:  duration: 53005.793 ms  statement: SELECT o.id, o.total, li.sku, li.qty FROM orders o JOIN line_items li ON li.order_id = o.id WHERE o.created_at >= '2026-10-01' ORDER BY o.cre\n[E3] nginx_access.log:12781 10.0.58.81 - - [23/Nov/2026:02:59:48 +0900] \"GET /api/cart HTTP/1.1\" 503 1004 \"-\" \"okhttp/4.12.0\" rt=3.229```",
+      "type": "mrkdwn"
+     },
+     "type": "section"
+    },
+    {
+     "elements": [
+      {
+       "text": "<https://ui.example|Open log-detective>",
+       "type": "mrkdwn"
+      }
+     ],
+     "type": "context"
+    }
+   ],
+   "text": "⚠️ Warning: checkout-health: Between 02:59 and 03:01, p95 latency rose from 145ms to 3.2s (~22x) and the 5xx rate peaked at 28%."
+  },
+  {
+   "blocks": [
+    {
+     "text": {
+      "emoji": true,
+      "text": "✅ Resolved: checkout-health",
+      "type": "plain_text"
+     },
+     "type": "header"
+    },
+    {
+     "fields": [
+      {
+       "text": "*Severity*\nresolved",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Window*\n2026-11-23 03:01 → 03:38 Asia/Seoul",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Why*\nback to normal after 37 min",
+       "type": "mrkdwn"
+      },
+      {
+       "text": "*Model*\n-",
+       "type": "mrkdwn"
+      }
+     ],
+     "type": "section"
+    },
+    {
+     "text": {
+      "text": "checkout-health: metrics are back within thresholds.",
+      "type": "mrkdwn"
+     },
+     "type": "section"
+    },
+    {
+     "elements": [
+      {
+       "text": "<https://ui.example|Open log-detective>",
+       "type": "mrkdwn"
+      }
+     ],
+     "type": "context"
+    }
+   ],
+   "text": "✅ Resolved: checkout-health: checkout-health: metrics are back within thresholds."
+  }
+ ],
+ "stored": [
+  "alert",
+  "resolved"
+ ]
+}

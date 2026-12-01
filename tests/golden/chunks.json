@@ -1,0 +1,19 @@
+{
+ "chunks": 442,
+ "events": 30200,
+ "first": {
+  "id": "ff6c79f99e6aac4b5b96d8f3",
+  "n_errors": 0,
+  "n_lines": 21,
+  "source": "checkout-service.jsonl",
+  "text": [
+   "source=checkout-service.jsonl lines=21 errors=0 p95_ms=181",
+   "[checkout-service.jsonl:1] {\"ts\": \"2026-11-23T00:00:05.258+09:00\", \"level\": \"INFO\", \"service\": \"checkout-service\", \"msg\": \"order placed\", \"path\": \"/api/checkout\", \"status\": 201, \"latency_ms\": 108.5, \"order_id\": \"ord_0d99c94309\", \"request_id\": \"113db17d30cbc97d\"}",
+   "[checkout-service.jsonl:2] {\"ts\": \"2026-11-23T00:00:07.533+09:00\", \"level\": \"INFO\", \"service\": \"checkout-service\", \"msg\": \"order placed\", \"path\": \"/api/checkout\", \"status\": 201, \"latency_ms\": 148.3, \"order_id\": \"ord_7e8483f8b8\", \"request_id\": \"ce5b2a9231f51707\"}",
+   "[checkout-service.jsonl:3] {\"ts\": \"2026-11-23T00:00:09.417+09:00\", \"level\": \"INFO\", \"service\": \"checkout-service\", \"msg\": \"order placed\", \"path\": \"/api/checkout\", \"status\": 201, \"latency_ms\": 181.3, \"order_id\": \"ord_fe2b855c1f\", \"request_id\": \"f8be8831f237e45a\"}"
+  ],
+  "ts_end": 1795359720.0,
+  "ts_start": 1795359600.0
+ },
+ "sha256": "9971dec1a55e4dadcdfc43a7bc98b2bc924e178ea842b9deb9b5532e13b2fd1d"
+}
