@@ -60,6 +60,22 @@ def test_post_json_retries_discord_429():
     assert sleeps == [0.25] and len(calls) == 2
 
 
+def test_post_json_survives_http_date_retry_after():
+    """Regression: a Retry-After given as an HTTP date raised ValueError and aborted the retries."""
+    calls, sleeps = [], []
+
+    def opener(req, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {"Retry-After": "Wed, 02 Dec 2026 07:28:00 GMT"},
+                                         io.BytesIO(b"upstream busy"))
+        if len(calls) == 2:
+            raise urllib.error.HTTPError(req.full_url, 429, "rate", {"Retry-After": "2"}, io.BytesIO(b""))
+        return Resp()
+    assert post_json("https://x", {}, opener=opener, sleep=sleeps.append) == 204
+    assert sleeps == [1.0, 2.0] and len(calls) == 3  # unparseable header -> default backoff
+
+
 def test_post_json_no_retry_on_4xx():
     calls = []
 

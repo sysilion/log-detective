@@ -110,6 +110,21 @@ def build_generic(f: dict, tz, ui_url: str = "") -> dict:
 BUILDERS: dict[str, Callable] = {"slack": build_slack, "discord": build_discord, "webhook": build_generic}
 
 
+def _retry_wait(e: urllib.error.HTTPError, default: float) -> float:
+    """Seconds to wait before retrying: the Retry-After header, else Discord's `retry_after` body field,
+    else `default`. Values that are not a number of seconds (e.g. an HTTP date) are ignored."""
+    wait = default
+    try:
+        body = json.loads(e.read() or b"{}")
+        wait = float(body.get("retry_after", wait))  # Discord: seconds (float)
+    except (ValueError, AttributeError, TypeError):
+        pass
+    try:
+        return float((e.headers.get("Retry-After") if e.headers else None) or wait)
+    except ValueError:
+        return wait
+
+
 def post_json(url: str, payload: dict, opener=urllib.request.urlopen, sleep=time.sleep, attempts: int = 4) -> int:
     """POST with retries on 429 (Retry-After header or Discord's retry_after body) and 5xx. Returns status."""
     data = json.dumps(payload).encode()
@@ -124,14 +139,7 @@ def post_json(url: str, payload: dict, opener=urllib.request.urlopen, sleep=time
             status = e.code
             if e.code != 429 and e.code < 500:
                 return status
-            wait = 1.0 * (i + 1)
-            try:
-                body = json.loads(e.read() or b"{}")
-                wait = float(body.get("retry_after", wait))  # Discord: seconds (float)
-            except (ValueError, AttributeError):
-                pass
-            wait = float(e.headers.get("Retry-After") or wait) if e.headers else wait
-            sleep(min(wait, 30.0))
+            sleep(min(_retry_wait(e, 1.0 * (i + 1)), 30.0))
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             status = 0
             sleep(1.0 * (i + 1))

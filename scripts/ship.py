@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import random
 import sys
@@ -29,12 +30,15 @@ def send(url: str, token: str, body: bytes, max_wait: float = 300.0) -> dict | N
             "Idempotency-Key": key})
         try:
             with urllib.request.urlopen(req, timeout=35) as r:  # >= 30 s: a cold wake can be slow
-                return __import__("json").loads(r.read() or b"{}")
+                return json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             if e.code < 500 and e.code != 429:
                 print(f"giving up on batch: HTTP {e.code} {e.read()[:200]!r}", file=sys.stderr)
                 return None
-            retry_after = float(e.headers.get("Retry-After") or 0)
+            try:
+                retry_after = float(e.headers.get("Retry-After") or 0)
+            except ValueError:  # an HTTP date: fall back to our own backoff
+                retry_after = 0.0
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             retry_after = 0.0
             print(f"network error ({e}), retrying", file=sys.stderr)
