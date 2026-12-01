@@ -1,7 +1,6 @@
 """Incremental ingestion: checkpoints, rotation/truncation, partial lines, open-window re-upsert, tail."""
 import os
 import threading
-from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest

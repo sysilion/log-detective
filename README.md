@@ -308,7 +308,7 @@ curl -fsS -X POST -H "Authorization: Bearer $LOGDET_TRIGGER_TOKEN" --max-time 60
 Old data is pruned so the vector index and the local store don't grow forever:
 
 - `LOGDET_RETENTION_DAYS` (default **30**, `0` = keep forever). Events, chunks and Pinecone vectors whose time window ended before `now - N days` are deleted. "now" honours `LOGDET_NOW`.
-- Pruning runs automatically at the end of every `logdet ingest`. You can also run it by hand: `logdet prune --dry-run` counts what would go, `logdet prune [--days N]` deletes.
+- Pruning runs automatically at the end of every `logdet ingest` (including `--follow-state`), after each `logdet pull-es` pass and hourly in `logdet tail`. You can also run it by hand: `logdet prune --dry-run` counts what would go, `logdet prune [--days N]` deletes.
 - Pinecone deletion queries the expired IDs with a metadata filter (`ts_end < cutoff`) and deletes them by ID in batches of 1,000. This works through the Sprites gateway and with a direct key. Delete-by-ID is supported on serverless indexes and gives exact counts for `--dry-run`.
 - The public demo Sprite runs with `LOGDET_RETENTION_DAYS=0` and a pinned `LOGDET_NOW`, so its fixed sample dataset (442 vectors) is never pruned.
 
@@ -357,9 +357,11 @@ The public URL serves only `GET /`, `GET /api/health`, `GET /api/alerts`, `POST 
 ## Development
 
 ```sh
-uv run --with pytest pytest -q    # 89 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests
+uv run --extra dev pytest -q    # 103 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests, golden characterization tests
 ```
 
-Notes on Sprites and the connector research are in [docs/SPRITES.md](docs/SPRITES.md).
+The golden files in `tests/golden/` pin the statistics, evidence, prompt, rule-based report, chunk ids and watch findings for the seeded sample incident. After an intended change to any of those, regenerate them with `LOGDET_UPDATE_GOLDEN=1 uv run --extra dev pytest -q tests/test_characterization.py` and review the diff. CI (GitHub Actions) runs the suite on Python 3.10 and 3.13.
+
+Notes on Sprites and the connector research are in [docs/SPRITES.md](docs/SPRITES.md). The module map and the last cleanup pass are in [docs/CLEANUP.md](docs/CLEANUP.md).
 
 MIT license.

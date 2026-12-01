@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Deploy log-detective to a Fly.io Sprite from your laptop.
-#   prerequisites: `sprite login` done; Pinecone + Ollama Cloud connectors added in the Fly dashboard
+#   prerequisites: `sprite login` done; Pinecone + Google Gemini connectors (Ollama Cloud optional) added in the Fly dashboard
 #   usage: SPRITE=log-detective ./scripts/sprite-deploy.sh
 set -eu
 SPRITE="${SPRITE:-log-detective}"

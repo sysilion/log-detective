@@ -1,7 +1,7 @@
 [project]
 name = "log-detective"
 version = "0.1.0"
-description = "Natural-language log investigation agent that lives on a Fly.io Sprite (Pinecone + Ollama connectors)."
+description = "Natural-language log investigation agent that lives on a Fly.io Sprite (Pinecone + Gemini / Ollama Cloud connectors)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

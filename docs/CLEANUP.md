@@ -111,3 +111,41 @@ Ranked by risk to correctness first, then by how much they slow down the next ch
 - **`docs/IMPROVEMENTS.md`, `docs/SPRITES.md`, `docs/SUBMISSION.md`**: dated records of earlier rounds, kept as written.
 - **File name as source id** (two same-named files overwrite each other): documented behaviour, changing it changes stored data.
 - **Default auth-file path `~/proj/auth.json`**: odd default, but changing it is a config change.
+
+## Results
+
+All of the plan was carried out; every commit passed the full suite. Tests: **90 → 103** (100 after the
+characterization commit, +3 regression tests for the bugs). CI: GitHub Actions, Python 3.10 and 3.13.
+
+| module | before | after | what changed |
+|---|---|---|---|
+| `agent.py` | 377 | 275 | prompt/report moved to `report.py`; file discovery to `ingest`; SQL to `Store`; `embed_dim()` |
+| `report.py` | – | 116 | new: system prompt, `build_prompt`, `heuristic_report`, `clean_answer` |
+| `web.py` | 354 | 287 | guards moved to `guards.py`; docstring lists all routes; quotas via `Config` |
+| `guards.py` | – | 77 | new: `AskGuard`, `MinuteLimiter`, `bearer_ok` |
+| `util.py` | – | 23 | new: `write_json_atomic`, `is_success`, `say` |
+| `analyze.py` | 151 | 183 | `analyze()` 80 → 11 lines; six documented helpers |
+| `es.py` | 211 | 232 | `pull_once` 77 → 52 lines; PIT, search body and page ingest helpers |
+| `cli.py` | 302 | 286 | module-level imports, no aliases, one log helper |
+| `watch.py` | 286 | 301 | `Watch.from_dict`, `WatchConfig.ui_url`, file-name constants, docstrings |
+| `llm.py` | 225 | 236 | `ChatBackend` base, one Ollama request body |
+| `net.py` | 135 | 146 | one request builder, `pinecone_control`, `USER_AGENT` from `__version__` |
+| `config.py` | 134 | 143 | `env`, `auth_entry`, `Config.now()`, ask quotas |
+| `vector.py` / `embed.py` | 191 / 87 | 185 / 82 | shared Pinecone endpoint resolution |
+| `store.py` | 189 | 201 | `event_by_id`, `event_at`, `slow_operations` |
+| `alerts.py` / `ingest.py` / `keepawake.py` | 152 / 200 / 74 | 161 / 210 / 76 | shared helpers; `_retry_wait` (bug A2) |
+| `parse.py`, `timeparse.py`, `sample.py` | 182 / 123 / 160 | unchanged | left alone on purpose |
+| **total `logdet/`** | **3,535** | **3,685** | 17 → 20 modules; the growth is docstrings and type hints |
+
+No file was removed. Nothing in the CLI, the file formats or the HTTP API changed, apart from the three bug
+fixes (A1–A3). One wire-level detail did change: `logdet doctor` probes the embedder with the text
+"dimension probe" (as ingest and prune already did) instead of "probe".
+
+Found along the way:
+- The TOML watch-config test failed on Python 3.10 (no `tomllib`). The code already reports this clearly and
+  JSON configs work; the test is now skipped below 3.11.
+
+Still open (not done in this pass):
+- The version is still written in both `pyproject.toml` and `logdet/__init__.py`.
+- `web.make_handler` (210 lines) and `cli.main` (71 lines of argparse wiring) are long but flat.
+- `web.py` request logging uses unflushed `print`; watch/tail/pull-es use the flushed `say`.
