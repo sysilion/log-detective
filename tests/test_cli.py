@@ -37,3 +37,24 @@ def test_serve_listens_on_loopback_unless_asked(monkeypatch):
     cli.main(["serve"])
     cli.main(["serve", "--host", "0.0.0.0", "--port", "9000"])
     assert seen == [("127.0.0.1", 8080), ("0.0.0.0", 9000)]
+
+
+def test_key_sources_name_the_origin_but_never_the_key(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "keys.json"
+    f.write_text('{"google": {"key": "SECRET-A"}, "ollama": {"key": "SECRET-B"}}')
+    monkeypatch.setattr(cli, "serve", lambda *a: None)
+    monkeypatch.setattr(cli.signal, "signal", lambda *a: None)
+    cli.main(["serve"])
+    assert "API keys: none (no auth file at /nonexistent/auth.json)" in capsys.readouterr().out
+    monkeypatch.setenv("LOGDET_AUTH_FILE", str(f))
+    monkeypatch.setenv("OLLAMA_API_KEY", "SECRET-C")
+    cli.main(["serve"])
+    out = capsys.readouterr().out
+    assert "API keys: gemini from auth file, ollama from OLLAMA_API_KEY\n" in out and "SECRET" not in out
+
+
+def test_default_auth_file_is_not_a_personal_path(monkeypatch):
+    from logdet.config import auth_file_path
+    monkeypatch.setenv("HOME", "/home/x")
+    monkeypatch.delenv("LOGDET_AUTH_FILE")
+    assert auth_file_path() == "/home/x/.config/logdet/auth.json"

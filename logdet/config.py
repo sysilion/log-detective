@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 SPRITES_GATEWAY_LIST = "https://api.sprites.dev/v1/gateway/list"
-DEFAULT_AUTH_FILE = "~/proj/auth.json"
+DEFAULT_AUTH_FILE = "~/.config/logdet/auth.json"
 
 
 def env(name: str, default: str = "") -> str:
@@ -43,6 +43,18 @@ def auth_entry(provider: str) -> dict:
 def auth_key(provider: str) -> str:
     """The `key` of one provider's auth-file entry, or ""."""
     return str(auth_entry(provider).get("key") or "").strip()
+
+
+def key_sources() -> dict[str, str]:
+    """Where each configured API key comes from: the variable name or "auth file", never the key itself."""
+    out = {}
+    for name, var, provider in (("pinecone", "PINECONE_API_KEY", "pinecone"), ("gemini", "GEMINI_API_KEY", "google"),
+                                ("ollama", "OLLAMA_API_KEY", "ollama")):
+        if env(var):
+            out[name] = var
+        elif auth_key(provider):
+            out[name] = "auth file"
+    return out
 
 
 def local_tz_name() -> str:

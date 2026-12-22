@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 from .agent import Detective
 from .alerts import notify, targets
-from .config import Config, auth_file_path, in_sprite, parse_now
+from .config import Config, auth_file_path, in_sprite, key_sources, parse_now
 from .es import pull_once
 from .ingest import follow_files, tail
 from .keepawake import KeepAwake
@@ -21,6 +21,13 @@ from .sample import generate
 from .util import is_success, say
 from .watch import Watcher, default_replay_range, load_config
 from .web import serve
+
+
+def _keys_line() -> str:
+    """One start-up line telling which API keys are in use and from where (names only)."""
+    found = ", ".join(f"{k} from {v}" for k, v in key_sources().items())
+    missing = "" if os.path.isfile(auth_file_path()) else f" (no auth file at {auth_file_path()})"
+    return f"API keys: {found or 'none'}{missing}"
 
 
 def cmd_ingest(args, cfg):
@@ -189,6 +196,7 @@ def cmd_doctor(args, cfg):
     print(f"gemini           : gateway={gemini_gateway(cfg) or '-'} api_key={'set' if cfg.gemini_api_key else '-'}")
     print(f"ollama           : gateway={ollama_gateway(cfg) or '-'} api_key={'set' if cfg.ollama_api_key else '-'}"
           f" local={cfg.ollama_host}")
+    print(f"key sources      : {', '.join(f'{k}={v}' for k, v in key_sources().items()) or '-'}")
     d = Detective(cfg)
 
     def llm_name() -> str:
@@ -280,6 +288,7 @@ def main(argv=None):
     if args.cmd in ("tail", "watch", "pull-es", "serve"):
         # services are stopped with SIGTERM: exit normally so keep-awake tasks are released
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        say(_keys_line())
     try:
         args.fn(args, Config())
     except KeyboardInterrupt:

@@ -64,9 +64,9 @@ logdet serve --port 8080    # web UI at http://localhost:8080
 
 Use your own logs: `logdet ingest /var/log/nginx/access.log ./app.jsonl --reset`. The file name is the source id, so two files with the same name in different directories overwrite each other.
 
-Local dev against the real services (optional): keys are read from an auth file (default `~/proj/auth.json`, override with
+Local dev against the real services (optional): keys are read from an auth file (default `~/.config/logdet/auth.json`, override with
 `LOGDET_AUTH_FILE`; format `{"pinecone": {"type": "api", "key": "..."}, "google": {...}, "ollama": {...}}`) or from the env vars
-`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file.
+`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file. `logdet doctor` and the start-up line of the services name where each key came from, never the key.
 
 ## Deploy on a Sprite
 
@@ -90,7 +90,7 @@ Local dev against the real services (optional): keys are read from an auth file 
 
 ## Configuration
 
-Every setting is an environment variable with a safe default. Secrets can also come from the auth file (`LOGDET_AUTH_FILE`, default `~/proj/auth.json`, format `{"<provider>": {"type": "api", "key": "..."}}`; providers `pinecone`, `google`, `ollama`, `slack`, `discord`, `webhook`, and `elasticsearch` with `key` or `user`/`password`).
+Every setting is an environment variable with a safe default. Secrets can also come from the auth file (`LOGDET_AUTH_FILE`, default `~/.config/logdet/auth.json`, format `{"<provider>": {"type": "api", "key": "..."}}`; providers `pinecone`, `google`, `ollama`, `slack`, `discord`, `webhook`, and `elasticsearch` with `key` or `user`/`password`).
 
 | variable | default | meaning |
 |---|---|---|
@@ -99,7 +99,7 @@ Every setting is an environment variable with a safe default. Secrets can also c
 | `LOGDET_TZ` | system tz | timezone for questions and naive timestamps |
 | `LOGDET_NOW` | – | pin "now" (ISO 8601) for demos; also used by retention and watch |
 | `LOGDET_WINDOW` | `120` | chunk window in seconds |
-| `LOGDET_AUTH_FILE` | `~/proj/auth.json` | local key file (direct-API mode) |
+| `LOGDET_AUTH_FILE` | `~/.config/logdet/auth.json` | local key file (direct-API mode) |
 | `LOGDET_DISCOVER` | `auto` | `0` disables Sprites gateway discovery |
 | **vector store / embeddings** | | |
 | `LOGDET_VECTOR` | `auto` | `pinecone` (connector or key) / `local` |

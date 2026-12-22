@@ -21,7 +21,7 @@ const UI_URL = (process.env.UI_URL || "").replace(/\/$/, "");
 const BADGE = process.env.BADGE || (UI_URL ? `live on a Fly.io Sprite · ${UI_URL.replace("https://", "")}`
   : "recorded locally · real Pinecone + Gemini (direct keys)");
 const ENV = { ...process.env, LOGDET_HOME: path.join(OUT, "home"), LOGDET_TZ: "Asia/Seoul",
-  // real Pinecone (direct API key from ../auth.json, never printed); falls back to local if no key
+  // real Pinecone (direct API key from the auth file or environment, never printed); falls back to local if no key
   LOGDET_VECTOR: process.env.LOGDET_VECTOR || "auto", LOGDET_PINECONE_NAMESPACE: "demo-video",
   ...(process.env.LOGDET_AUTH_FILE ? { LOGDET_AUTH_FILE: process.env.LOGDET_AUTH_FILE } : {}),
   LOGDET_EMBED: "hash", LOGDET_LLM: process.env.LOGDET_LLM || "auto", LOGDET_DISCOVER: "0", PYTHONPATH: ROOT };
