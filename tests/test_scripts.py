@@ -93,3 +93,34 @@ def test_sprite_setup_binds_the_service_to_every_interface(tmp_path):
     p = subprocess.run(["sh", str(ROOT / "scripts" / "sprite-setup.sh")], env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     assert "--args -m,logdet.cli,serve,--host,0.0.0.0,--port,8080" in calls.read_text()
+
+
+def test_sprite_deploy_stops_on_uncommitted_changes(tmp_path):
+    """Regression: only git HEAD is uploaded, so local changes were silently missing from the deployment."""
+    calls = tmp_path / "calls"
+    env = {"HOME": str(tmp_path), "PATH": fake_bin(tmp_path, sprite=f'echo "$@" >> "{calls}"; cat >/dev/null'),
+           "GIT_CONFIG_GLOBAL": os.devnull}
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    script = repo / "scripts" / "sprite-deploy.sh"
+    script.write_bytes((ROOT / "scripts" / "sprite-deploy.sh").read_bytes())
+
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=repo, env=env,
+                       check=True, capture_output=True)
+
+    def deploy(**extra):
+        calls.write_text("")
+        p = subprocess.run(["sh", str(script)], env={**env, **extra}, capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        return p, calls.read_text()
+    git("init")
+    git("add", "-A")
+    git("commit", "-m", "x")
+    p, used = deploy()
+    assert p.returncode == 0 and "exec -s log-detective --stdin" in used
+    (repo / "new.py").write_text("x = 1\n")
+    p, used = deploy()
+    assert p.returncode == 1 and "new.py" in p.stderr and used == ""  # nothing touched
+    p, used = deploy(ALLOW_DIRTY="1")
+    assert p.returncode == 0 and "--stdin" in used
