@@ -334,3 +334,22 @@ def test_truncated_gemini_stream_recovers_full_answer(gw, gw_det):
     done = events[-1][1]
     # deltas showed a partial answer; the final answer comes from the non-streaming call, error cleared
     assert done["answer"] == "Gemini says: pool exhausted [E1]" and done["llm_error"] is None
+
+
+def test_reingest_deletes_stale_pinecone_vectors(tmp_path):
+    fake = FakeGateway()
+    try:
+        cfg = Config()
+        cfg.home, cfg.tz, cfg.vector, cfg.embed, cfg.llm = tmp_path / "home", KST, "auto", "hash", "none"
+        cfg.pinecone_gateway = fake.base + "/pinecone/conn_test"
+        d = Detective(cfg)
+        d.vs.wait_until = lambda n: n  # the fake has no index stats
+        f = tmp_path / "app.log"
+        f.write_text("2026-11-23 03:00:00 ERROR old\n2026-11-23 04:00:00 INFO kept\n")
+        d.ingest([str(f)], log=lambda *_: None)
+        assert len(fake.vectors) == 2 and fake.deletes == []
+        f.write_text("2026-11-23 04:00:00 INFO kept\n")
+        d.ingest([str(f)], log=lambda *_: None)
+        assert set(fake.vectors) == d.store.chunk_ids("app.log") and fake.deletes == [1]
+    finally:
+        fake.srv.shutdown()

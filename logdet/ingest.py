@@ -17,6 +17,7 @@ import hashlib
 import json
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -88,10 +89,19 @@ class IncrementalIngestor:
             raise
         return {"events": len(events), "chunks": len(chunks)}
 
-    def add_new(self, source: str, events: list[Event]) -> dict:
-        """Idempotent add for pushed batches: drop events already stored (hash of source + ts + raw line)
-        and in-batch duplicates, then renumber and add the rest."""
-        hashes = [event_hash(e) for e in events]
+    def add_new(self, source: str, events: list[Event], keep_repeats: bool = False) -> dict:
+        """Idempotent add: drop events already stored (hash of source + ts + raw line) and in-batch
+        duplicates, then renumber and add the rest.
+
+        With `keep_repeats` the n-th identical line of a batch is an event of its own: a service that logs the
+        same error 30 times within one second must count as 30. A retried batch repeats the same ordinals and
+        is still dropped. Repeats split over two batches look like a retry and are kept once."""
+        nth: Counter[str] = Counter()
+        hashes = []
+        for e in events:
+            h = event_hash(e)
+            nth[h] += 1
+            hashes.append(event_hash(e, nth[h]) if keep_repeats else h)
         known = self.det.store.known_hashes(hashes)
         keep, keep_h, seen = [], [], set()
         for e, h in zip(events, hashes):
@@ -114,8 +124,10 @@ class IncrementalIngestor:
         return events
 
 
-def event_hash(e: Event) -> str:
-    return hashlib.sha1(f"{e.source}|{e.ts:.6f}|{e.raw}".encode()).hexdigest()
+def event_hash(e: Event, nth: int = 1) -> str:
+    """Identity of a pushed or pulled event; `nth` tells identical lines of one batch apart (1 = plain hash)."""
+    suffix = f"\0{nth}" if nth > 1 else ""
+    return hashlib.sha1(f"{e.source}|{e.ts:.6f}|{e.raw}{suffix}".encode()).hexdigest()
 
 
 def read_new_lines(path: Path, ck: dict) -> tuple[list[str], dict]:

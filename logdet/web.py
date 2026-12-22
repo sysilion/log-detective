@@ -225,7 +225,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
             try:
                 events = parse_payload(body, source, cfg.tz)
                 with db_lock:
-                    res = ingestor.add_new(source, events)
+                    res = ingestor.add_new(source, events, keep_repeats=True)
                     out = json.dumps({"accepted": res["events"], "duplicates": res["duplicates"],
                                       "windows_upserted": res["chunks"], "source": source})
                     if key:

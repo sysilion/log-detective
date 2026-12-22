@@ -181,6 +181,18 @@ def test_ingest_is_idempotent_and_atomic(ingest_server):
     assert r5["accepted"] == 1 and d.store.counts()[0] == 4
 
 
+@pytest.mark.parametrize("ingest_server", [100], indirect=True)
+def test_ingest_counts_identical_lines_of_one_second(ingest_server):
+    """Regression: a burst of the same line within one second was stored as a single event."""
+    base, d = ingest_server
+    ok = {"Authorization": "Bearer s3cret-token"}
+    burst = b"2026-11-23 03:00:01 ERROR pool exhausted\n" * 30
+    _, r1 = call(base + "/api/ingest?source=app", "POST", burst, ok)
+    assert (r1["accepted"], r1["duplicates"]) == (30, 0) and d.store.counts()[0] == 30
+    _, r2 = call(base + "/api/ingest?source=app", "POST", burst, ok)  # a retry adds nothing
+    assert (r2["accepted"], r2["duplicates"]) == (0, 30) and d.store.counts()[0] == 30
+
+
 def test_alerts_endpoint_and_watch_trigger(ingest_server):
     base, d = ingest_server
     code, res = call(base + "/api/alerts")
