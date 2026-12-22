@@ -150,12 +150,13 @@ def follow_files(det, paths: list[str], ckpts: Checkpoints | None = None, log=pr
         key = "file:" + str(f.resolve())
         lines, new_ck = read_new_lines(f, ckpts.get(key))
         if lines:
-            events = ing.renumber(f.name, list(parse_lines(lines, f.name, det.cfg.tz)))
-            res = ing.add(f.name, events)
+            source = det.store.file_source(f)
+            events = ing.renumber(source, list(parse_lines(lines, source, det.cfg.tz)))
+            res = ing.add(source, events)
             total["events"] += res["events"]
             total["chunks"] += res["chunks"]
             total["files"] += 1
-            log(f"  {f.name}: +{res['events']} events, {res['chunks']} windows refreshed")
+            log(f"  {source}: +{res['events']} events, {res['chunks']} windows refreshed")
         ckpts.set(key, new_ck)
     return total
 

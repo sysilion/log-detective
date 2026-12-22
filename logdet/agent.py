@@ -70,12 +70,16 @@ class Detective:
                 f"(via {self.vs.via})")
         total_ev = total_ch = 0
         for f in iter_log_files(paths):
-            source = f.name
+            source = self.store.file_source(f)
             with open(f, encoding="utf-8", errors="replace") as fh:
                 events = list(parse_lines(fh, source, self.cfg.tz))
+            chunks = build_chunks(events, self.cfg.window_seconds)
+            # vectors of windows the file no longer has would be cited with line numbers that moved
+            stale = self.store.chunk_ids(source) - {c.id for c in chunks}
+            if stale:
+                self.vs.delete_ids(sorted(stale))
             self.store.remove_source(source)
             self.store.add_events(events)
-            chunks = build_chunks(events, self.cfg.window_seconds)
             self.store.add_chunks(chunks)
             self.upsert_chunks(chunks)
             total_ev += len(events)

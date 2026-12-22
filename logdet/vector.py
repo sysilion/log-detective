@@ -38,6 +38,11 @@ class LocalVectorStore:
             self.items[v["id"]] = {"values": v["values"], "metadata": v["metadata"]}
         self._save()
 
+    def delete_ids(self, ids: list[str]) -> None:
+        for i in ids:
+            self.items.pop(i, None)
+        self._save()
+
     def prune(self, cutoff: float, dim: int, dry_run: bool = False) -> int:
         old = [k for k, it in self.items.items() if it["metadata"].get("ts_end", cutoff) < cutoff]
         if old and not dry_run:
@@ -122,9 +127,11 @@ class PineconeStore:
         return n
 
     def reset(self) -> None:
+        self._delete({"deleteAll": True})
+
+    def _delete(self, what: dict) -> None:
         try:
-            request_json("POST", self._host() + "/vectors/delete",
-                         {"deleteAll": True, "namespace": self.ns}, self.headers)
+            request_json("POST", self._host() + "/vectors/delete", {**what, "namespace": self.ns}, self.headers)
         except HTTPError as e:
             if e.status != 404:  # namespace not found is fine
                 raise
@@ -139,8 +146,7 @@ class PineconeStore:
 
     def delete_ids(self, ids: list[str], batch: int = 1000) -> None:
         for i in range(0, len(ids), batch):
-            request_json("POST", self._host() + "/vectors/delete",
-                         {"ids": ids[i:i + batch], "namespace": self.ns}, self.headers)
+            self._delete({"ids": ids[i:i + batch]})
 
     def prune(self, cutoff: float, dim: int, dry_run: bool = False, max_rounds: int = 20) -> int:
         """Delete expired vectors: query IDs by metadata filter, then delete by ID in batches.

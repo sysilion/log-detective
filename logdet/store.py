@@ -6,6 +6,7 @@ embeddings + chunk text go to the vector store.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,12 +60,34 @@ class Store:
         self.db.executescript("""
             CREATE UNIQUE INDEX IF NOT EXISTS events_ehash ON events(ehash);
             CREATE TABLE IF NOT EXISTS ingest_keys (key TEXT PRIMARY KEY, ts REAL, response TEXT);
+            CREATE TABLE IF NOT EXISTS file_sources (source TEXT PRIMARY KEY, path TEXT UNIQUE);
         """)
         self.db.commit()
 
     def reset(self) -> None:
-        self.db.executescript("DELETE FROM events; DELETE FROM chunks;")
+        self.db.executescript("DELETE FROM events; DELETE FROM chunks; DELETE FROM file_sources;")
         self.db.commit()
+
+    def file_source(self, path: Path | str) -> str:
+        """The source id of a log file: its name, or as many parent directories as it takes to tell it apart
+        from another file already stored under that id ("app.log", then "app2/app.log").
+
+        The choice is remembered per path, so it does not depend on which files a run lists or in what order.
+        Symlinks are not resolved: `current.log` stays one source when it is pointed at a new file."""
+        full = os.path.abspath(path)
+        r = self.db.execute("SELECT source FROM file_sources WHERE path=?", (full,)).fetchone()
+        if r:
+            return r[0]
+        parts = Path(full).parts
+        taken = {r[0] for r in self.db.execute("SELECT source FROM file_sources")}
+        names = ("/".join(parts[-n:]) for n in range(1, len(parts)))
+        source = next((s for s in names if s not in taken), full)
+        self.db.execute("INSERT INTO file_sources VALUES (?,?)", (source, full))
+        self.db.commit()
+        return source
+
+    def chunk_ids(self, source: str) -> set[str]:
+        return {r[0] for r in self.db.execute("SELECT id FROM chunks WHERE source=?", (source,))}
 
     def remove_source(self, source: str) -> None:
         self.db.execute("DELETE FROM events WHERE source=?", (source,))
