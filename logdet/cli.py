@@ -107,7 +107,10 @@ def _pull_loop(args, cfg, det):
             if not args.loop:
                 raise SystemExit(1)
         if cfg.retention_days:
-            det.prune()
+            try:
+                det.prune()
+            except Exception as e:  # retention must never stop the pull
+                say(f"[pull-es] prune error: {str(e)[:160]}")
         if not args.loop:
             return
         time.sleep(args.interval)
