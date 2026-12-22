@@ -5,7 +5,7 @@
 ```
 $ logdet ask "어제 새벽 3시에 왜 느려졌어?"     # (abbreviated example output)
 🔎 window: 2026-11-23 03:00  (02:30 → 04:00)
-   vector=pinecone embed=hash llm=gemini(sprites-connector):gemini-3.5-flash-lite
+   vector=pinecone embed=hash llm=gemini(sprites-connector):gemini-4-hydrogen
    p95/min ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁████████████████████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
 
 02:59~03:27 사이 p95 지연이 141ms → 3.2s(약 23배)로 치솟았고 5xx 비율은 최대 38%였습니다.
@@ -108,7 +108,7 @@ Every setting is an environment variable with a safe default. Secrets can also c
 | `LOGDET_PINECONE_EMBED_MODEL` / `LOGDET_OLLAMA_EMBED_MODEL` | `multilingual-e5-large` / `nomic-embed-text` | embedding models |
 | **LLM** | | |
 | `LOGDET_LLM` | `auto` | `auto` (Gemini → Ollama Cloud → local ollama → rule-based) / `gemini` / `ollama` / `ollama-local` / `none` |
-| `LOGDET_GEMINI_MODEL` / `LOGDET_GEMINI_GATEWAY` / `GEMINI_API_KEY` | `gemini-3.5-flash-lite` / discovered / – | Gemini |
+| `LOGDET_GEMINI_MODEL` / `LOGDET_GEMINI_GATEWAY` / `GEMINI_API_KEY` | `gemini-4-hydrogen` (falls back to `gemini-3.5-flash-lite` on 429/5xx) / discovered / – | Gemini |
 | `LOGDET_MODEL` / `LOGDET_OLLAMA_GATEWAY` / `OLLAMA_API_KEY` / `OLLAMA_HOST` | `gemma4:31b` / discovered / – / `127.0.0.1:11434` | Ollama Cloud or local |
 | **public web endpoint** | | |
 | `LOGDET_ASK_PER_IP_PER_HOUR` / `LOGDET_ASK_DAILY_BUDGET` | `20` / `300` | `/api/ask` quota guard |

@@ -14,10 +14,13 @@ from .config import Config
 from .net import HTTPError, gemini_gateway, ollama_gateway, request_json, stream_lines
 
 GEMINI_API = "https://generativelanguage.googleapis.com"
-# Stable free-tier Flash-Lite model; minimal thinking by default -> low latency. Override with LOGDET_GEMINI_MODEL.
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-GEMINI_PREFERRED = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite",
-                    "gemini-2.5-flash-lite"]
+# Default model; override with LOGDET_GEMINI_MODEL.
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+# Stable free-tier Flash-Lite (minimal thinking, low latency): used when the default is overloaded (429/5xx).
+FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
+# free-tier models only (probed 2026-12-03; carbon/neon/pro return 429 "limit: 0")
+GEMINI_PREFERRED = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.7-flash",
+                    "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
 
 OLLAMA_CLOUD = "https://ollama.com"
 DEFAULT_LOCAL_MODEL = "qwen2.5:3b"
@@ -124,9 +127,9 @@ class GeminiChat(ChatBackend):
 
     def _recover(self, e: HTTPError) -> bool:
         """Decide whether to retry after an HTTP error, switching model if needed."""
-        if e.status in (429, 500, 503):  # overloaded / rate limited: retry once, on the default model
+        if e.status in (429, 500, 503):  # overloaded / rate limited: retry once, on the stable fallback model
             time.sleep(1.5)
-            self.model = DEFAULT_GEMINI_MODEL
+            self.model = FALLBACK_GEMINI_MODEL
             return True
         if _model_missing(e):
             pick = pick_model(self.models(), GEMINI_PREFERRED)

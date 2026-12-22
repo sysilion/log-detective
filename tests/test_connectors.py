@@ -222,10 +222,10 @@ def test_pick_model_prefers_known_families():
 def test_gemini_through_gateway_is_preferred(gw, gw_det):
     gw_det.cfg.gemini_gateway = gw.base + "/gemini/conn_g"
     res = gw_det.ask(Q, now=NOW)
-    assert res["llm"] == "gemini(sprites-connector):gemini-3.5-flash-lite"
+    assert res["llm"] == "gemini(sprites-connector):gemini-4-hydrogen"
     assert res["answer"] == "Gemini says: pool exhausted [E1]"  # thought parts are dropped
     call = next(c for c in reversed(gw.calls) if ":generateContent" in c[1])
-    assert call[1] == "/v1/gateway/gemini/conn_g/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    assert call[1] == "/v1/gateway/gemini/conn_g/v1beta/models/gemini-4-hydrogen:generateContent"
     assert "x-goog-api-key" not in {k.lower() for k in call[3]}
     assert call[2]["systemInstruction"]["parts"][0]["text"].startswith("You are Log Detective")
 
@@ -290,7 +290,7 @@ def test_gemini_sse_stream_through_gateway(gw, gw_det):
     done = events[-1][1]
     assert done["answer"] == "Gemini streams: pool exhausted [E1]" and done["llm"].startswith("gemini(")
     call = next(c for c in reversed(gw.calls) if ":streamGenerateContent" in c[1])
-    assert call[1].endswith("/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse")
+    assert call[1].endswith("/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse")
 
 
 def test_ollama_ndjson_stream(gw, gw_det):
