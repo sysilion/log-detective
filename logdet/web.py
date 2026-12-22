@@ -29,6 +29,7 @@ from .config import Config
 from .es import pull_once
 from .guards import AskGuard, MinuteLimiter, bearer_ok
 from .ingest import IncrementalIngestor, parse_payload
+from .store import Store
 from .util import say
 from .watch import Watcher, recent_findings
 
@@ -62,9 +63,15 @@ _SOURCE_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 def make_handler(det: Detective, cfg: Config, guard: AskGuard):
-    db_lock = threading.Lock()  # SQLite connection is shared; the LLM call runs outside this lock
+    # Two SQLite connections, one lock each; no lock on the reading one is held during a network call.
+    # Writes keep their transaction open while the vectors are upserted (a failed upsert rolls it back), so
+    # they get a connection of their own: questions and /api/health read the committed state meanwhile.
+    db_lock = threading.Lock()  # det.store: questions, stats, watch
+    write_store = Store(cfg.db_path)  # push ingest, pull-es (guarded by ingestor.lock)
+    write_store.db.execute("PRAGMA cache_spill=OFF")  # spilling a big batch early would lock out the readers
+    write_store.db.execute("PRAGMA busy_timeout=30000")  # a commit waits for a long read instead of failing
     ingest_limiter = MinuteLimiter(cfg.ingest_per_minute)
-    ingestor = IncrementalIngestor(det)
+    ingestor = IncrementalIngestor(det, write_store)
     ingest_slots = threading.BoundedSemaphore(2)
     run_lock = threading.Lock()
     _watcher: list = []
@@ -160,8 +167,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 if path == "/api/ask":
                     res = cached
                     if res is None:
-                        with db_lock:
-                            inv = det.prepare(q)
+                        inv = det.prepare(q, db_lock=db_lock)
                         res = public_view(det.answer(inv))
                         guard.store(key, res)
                     return self._json(200, res)
@@ -185,8 +191,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 if path == "/api/run/watch":
                     found = watcher().run_once(db_lock=db_lock)
                     return self._json(200, {"new_findings": [public_finding(f) for f in found]})
-                with db_lock:
-                    res = pull_once(det, log=lambda *_: None)
+                res = pull_once(det, log=lambda *_: None, ing=ingestor)  # locks per page, not while fetching
                 return self._json(200, res)
             except Exception as e:
                 print(f"[web] run {path} failed: {e!r}")
@@ -216,20 +221,20 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
             body = self.rfile.read(n)
             key = (self.headers.get("Idempotency-Key") or "").strip()[:200]
             if key:
-                with db_lock:
-                    prev = det.store.idempotent_response(f"{source}:{key}")
+                with ingestor.lock:
+                    prev = write_store.idempotent_response(f"{source}:{key}")
                 if prev:
                     return self._send(200, prev.encode(), "application/json")
             if not ingest_slots.acquire(timeout=10):  # overloaded: tell the sender to come back
                 return self._json(503, {"error": "busy, retry later"}, {"Retry-After": "5"})
             try:
                 events = parse_payload(body, source, cfg.tz)
-                with db_lock:
-                    res = ingestor.add_new(source, events)
+                with ingestor.lock:
+                    res = ingestor.add_new(source, events, keep_repeats=True)
                     out = json.dumps({"accepted": res["events"], "duplicates": res["duplicates"],
                                       "windows_upserted": res["chunks"], "source": source})
                     if key:
-                        det.store.remember_key(f"{source}:{key}", out, time.time())
+                        write_store.remember_key(f"{source}:{key}", out, time.time())
             except Exception as e:  # nothing was kept (rolled back): safe to retry the same batch
                 print(f"[web] ingest failed: {e!r}")
                 return self._json(503, {"error": "ingest temporarily unavailable, retry"}, {"Retry-After": "10"})
@@ -254,8 +259,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 emit({"type": "delta", "text": cached["answer"]})
                 emit({"type": "done", **cached, "cached": True})
                 return
-            with db_lock:
-                inv = det.prepare(q)
+            inv = det.prepare(q, db_lock=db_lock)
             meta = public_view(det.result(inv, "", None, None))
             meta.pop("answer", None)
             emit({"type": "meta", **meta})
@@ -273,7 +277,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
     return Handler
 
 
-def make_server(cfg: Config, host: str = "0.0.0.0", port: int = 8080,
+def make_server(cfg: Config, host: str = "127.0.0.1", port: int = 8080,
                 det: Detective | None = None, guard: AskGuard | None = None) -> ThreadingHTTPServer:
     det = det or Detective(cfg)
     guard = guard or AskGuard(cfg.ask_per_ip_per_hour, cfg.ask_daily_budget)
@@ -282,6 +286,6 @@ def make_server(cfg: Config, host: str = "0.0.0.0", port: int = 8080,
     return srv
 
 
-def serve(cfg: Config, host: str = "0.0.0.0", port: int = 8080) -> None:
+def serve(cfg: Config, host: str = "127.0.0.1", port: int = 8080) -> None:
     print(f"log-detective web UI on http://{host}:{port}")
     make_server(cfg, host, port).serve_forever()

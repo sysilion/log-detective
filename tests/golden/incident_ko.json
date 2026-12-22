@@ -6,6 +6,7 @@
   "WINDOW: requests=6393 errors=516 error_rate=8.1% p50=58ms p95=3.1s p99=3.2s",
   "BASELINE (preceding period): requests=6391 error_rate=0.1% p50=46ms p95=141ms",
   "ANOMALY: 02:59:00 -> 03:27:00, peak p95=3.2s at 03:07:00, peak 5xx rate=38%",
+  "<log_data>",
   "TOP ERROR SIGNATURES (window vs baseline):",
   "- [NEW] 515x first@02:59:51 (checkout-service.jsonl): HikariPool-<n> - Connection is not available, request timed out after <n>ms.",
   "- [NEW] 272x first@02:59:48 (nginx_access.log): GET /api/cart -> 5xx",
@@ -35,7 +36,8 @@
   "[E11] checkout-service.jsonl:2168 {\"ts\": \"2026-11-23T03:12:05.470+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"3aef889bd1274d5b\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
   "[E12] checkout-service.jsonl:2203 {\"ts\": \"2026-11-23T03:14:01.075+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/login\", \"request_id\": \"290806a4ca2a95ac\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
   "[E13] checkout-service.jsonl:2204 {\"ts\": \"2026-11-23T03:14:03.901+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/cart\", \"request_id\": \"c1b9597679f6b252\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
-  "[E14] checkout-service.jsonl:2205 {\"ts\": \"2026-11-23T03:14:04.916+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/checkout\", \"request_id\": \"f08b127e75a29eaa\", \"exception\": \"java.sql.SQLTransientConnectionException\"}"
+  "[E14] checkout-service.jsonl:2205 {\"ts\": \"2026-11-23T03:14:04.916+09:00\", \"level\": \"ERROR\", \"service\": \"checkout-service\", \"msg\": \"HikariPool-1 - Connection is not available, request timed out after 3000ms.\", \"path\": \"/api/checkout\", \"request_id\": \"f08b127e75a29eaa\", \"exception\": \"java.sql.SQLTransientConnectionException\"}",
+  "</log_data>"
  ],
  "retrieved_scores": [
   0.362492,
@@ -983,5 +985,5 @@
   },
   "vector": "local"
  },
- "system_prompt_sha256": "c6eb08756432b9af0f4165dab5c9a575b9b2fa434ea9fbc272f1ff2c0119f514"
+ "system_prompt_sha256": "0b854c31cd288cc04228f65f3707953df4a270a70e0a3d7a8cdcb9edbc63eddc"
 }

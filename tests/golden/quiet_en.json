@@ -6,6 +6,7 @@
   "WINDOW: requests=6391 errors=4 error_rate=0.1% p50=46ms p95=141ms p99=202ms",
   "BASELINE (preceding period): requests=4344 error_rate=0.1% p50=45ms p95=138ms",
   "ANOMALY: none detected vs baseline",
+  "<log_data>",
   "TOP ERROR SIGNATURES (window vs baseline):",
   "- [NEW] 3x first@01:30:05 (checkout-service.jsonl): payment provider slow response provider=pg-mock latency_ms=<n>",
   "- [NEW] 1x first@01:21:42 (nginx_access.log): POST /api/checkout -> 5xx",
@@ -24,7 +25,8 @@
   "[E1] nginx_access.log:5868 10.1.216.189 - - [23/Nov/2026:01:21:42 +0900] \"POST /api/checkout HTTP/1.1\" 502 3966 \"-\" \"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_1)\" rt=0.152",
   "[E2] checkout-service.jsonl:826 {\"ts\": \"2026-11-23T01:21:42.552+09:00\", \"level\": \"INFO\", \"service\": \"checkout-service\", \"msg\": \"order placed\", \"path\": \"/api/checkout\", \"status\": 502, \"latency_ms\": 151.6, \"order_id\": \"ord_203f09420e\", \"request_id\": \"daaa96a68d98c579\"}",
   "[E3] checkout-service.jsonl:914 {\"ts\": \"2026-11-23T01:30:05.000+09:00\", \"level\": \"WARN\", \"service\": \"checkout-service\", \"msg\": \"payment provider slow response provider=pg-mock latency_ms=1779\"}",
-  "[E4] nginx_access.log:6486 10.1.227.7 - - [23/Nov/2026:01:30:16 +0900] \"GET /healthz HTTP/1.1\" 502 4554 \"-\" \"kube-probe/1.31\" rt=0.003"
+  "[E4] nginx_access.log:6486 10.1.227.7 - - [23/Nov/2026:01:30:16 +0900] \"GET /healthz HTTP/1.1\" 502 4554 \"-\" \"kube-probe/1.31\" rt=0.003",
+  "</log_data>"
  ],
  "retrieved_scores": [
   0.220151,
@@ -863,5 +865,5 @@
   },
   "vector": "local"
  },
- "system_prompt_sha256": "c6eb08756432b9af0f4165dab5c9a575b9b2fa434ea9fbc272f1ff2c0119f514"
+ "system_prompt_sha256": "0b854c31cd288cc04228f65f3707953df4a270a70e0a3d7a8cdcb9edbc63eddc"
 }

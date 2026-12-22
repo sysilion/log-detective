@@ -41,7 +41,7 @@ fi
 
 echo "--- (re)starting web service on :8080"
 sprite-env services delete logdet >/dev/null 2>&1 || true
-sprite-env services create logdet --cmd python3 --args "-m,logdet.cli,serve,--port,8080" \
+sprite-env services create logdet --cmd python3 --args "-m,logdet.cli,serve,--host,0.0.0.0,--port,8080" \
   --dir "$APP" --env "$ENVV,PYTHONPATH=$APP" --http-port 8080 --no-stream
 # print service names/status only: the env may hold tokens
 sprite-env services list | python3 -c 'import json,sys; [print(s["name"], s["state"]["status"]) for s in json.load(sys.stdin)]'

@@ -6,6 +6,14 @@ set -eu
 SPRITE="${SPRITE:-log-detective}"
 cd "$(dirname "$0")/.."
 
+# only git HEAD is uploaded: stop instead of silently deploying without the local changes
+if [ -n "$(git status --porcelain)" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
+  echo "uncommitted changes would not be deployed (only git HEAD is uploaded):" >&2
+  git status --short >&2
+  echo "commit them, or set ALLOW_DIRTY=1 to deploy HEAD without them" >&2
+  exit 1
+fi
+
 if ! sprite list 2>/dev/null | grep -qw "$SPRITE"; then
   echo "==> creating sprite $SPRITE"
   sprite create "$SPRITE"

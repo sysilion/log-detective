@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 SPRITES_GATEWAY_LIST = "https://api.sprites.dev/v1/gateway/list"
-DEFAULT_AUTH_FILE = "~/proj/auth.json"
+DEFAULT_AUTH_FILE = "~/.config/logdet/auth.json"
 
 
 def env(name: str, default: str = "") -> str:
@@ -43,6 +43,22 @@ def auth_entry(provider: str) -> dict:
 def auth_key(provider: str) -> str:
     """The `key` of one provider's auth-file entry, or ""."""
     return str(auth_entry(provider).get("key") or "").strip()
+
+
+def key_sources() -> dict[str, str]:
+    """Where each API key and webhook URL comes from: the variable name or "auth file", never the value.
+    (Webhooks in the [alerts] table of the watch config are not listed.)"""
+    out = {}
+    for name, provider, *names in (
+            ("pinecone", "pinecone", "PINECONE_API_KEY"), ("gemini", "google", "GEMINI_API_KEY"),
+            ("ollama", "ollama", "OLLAMA_API_KEY"),
+            ("elasticsearch", "elasticsearch", "LOGDET_ES_API_KEY", "LOGDET_ES_USER"),
+            ("slack", "slack", "LOGDET_SLACK_WEBHOOK"), ("discord", "discord", "LOGDET_DISCORD_WEBHOOK"),
+            ("webhook", "webhook", "LOGDET_ALERT_WEBHOOK")):
+        var = next((v for v in names if env(v)), "")
+        if var or auth_key(provider) or (name == "elasticsearch" and auth_entry(provider).get("user")):
+            out[name] = var or "auth file"
+    return out
 
 
 def local_tz_name() -> str:

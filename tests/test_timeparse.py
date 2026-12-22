@@ -34,6 +34,25 @@ def test_ranges(q, start, end):
     assert tr.end.strftime("%Y-%m-%d %H:%M") == end
 
 
+@pytest.mark.parametrize("q", ["3시 70분 에러", "errors at 13:75pm", "at 99pm", "at 7:60 am"])
+def test_impossible_clock_times_are_ignored(q):
+    """Regression: these raised ValueError (an HTTP 500 in the web UI, a traceback in the CLI)."""
+    assert not parse_time_range(q, NOW, KST).explicit
+    day = parse_time_range("yesterday " + q, NOW, KST)
+    assert day.start == datetime(2026, 11, 23, tzinfo=KST) and day.end == datetime(2026, 11, 24, tzinfo=KST)
+
+
+@pytest.mark.parametrize("q", ["last 99999999999 days", "지난 99999999일", "99999999999 hours ago"])
+def test_absurd_spans_do_not_overflow(q):
+    """Regression: OverflowError, with the same effect as an impossible clock time."""
+    assert parse_time_range(q, NOW, KST).start.year == 1926
+
+
+@pytest.mark.parametrize("q", ["errors on 9999-12-31", "at 3am 9999-12-31", "0001-01-01 03:00"])
+def test_dates_at_the_edge_of_the_calendar_do_not_overflow(q):
+    assert parse_time_range(q, NOW, KST).start_ts > 0
+
+
 def test_default_uses_data_range():
     last = datetime(2026, 11, 23, 6, 0, tzinfo=KST).timestamp()
     tr = parse_time_range("why is it slow?", NOW, KST, (last - 3600, last))

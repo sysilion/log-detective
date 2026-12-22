@@ -178,8 +178,8 @@ def _ingest_page(ing: IncrementalIngestor, hits: list[dict], es: ESConfig, fmap:
     return newest
 
 
-def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
-    """Fetch documents newer than the checkpoint and ingest them idempotently."""
+def pull_once(det, es: ESConfig | None = None, log=print, ing: IncrementalIngestor | None = None) -> dict:
+    """Fetch documents newer than the checkpoint and ingest them idempotently (through `ing` when given)."""
     es = es or ESConfig()
     if not es.url:
         raise RuntimeError("LOGDET_ES_URL is not set")
@@ -191,7 +191,7 @@ def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
     extra_filters = [uq] if uq else []
 
     pit = _open_pit(es, hdr)
-    ing = IncrementalIngestor(det)
+    ing = ing or IncrementalIngestor(det)
     stats = {"fetched": 0, "accepted": 0, "duplicates": 0, "pages": 0, "mode": "pit" if pit else "range"}
     max_ts, search_after, range_lower = lower, None, lower
     try:

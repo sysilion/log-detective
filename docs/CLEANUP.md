@@ -109,8 +109,8 @@ Ranked by risk to correctness first, then by how much they slow down the next ch
 - **`web.make_handler` closure**: splitting the handler class out would touch every route for little gain.
 - **`static/index.html`, `demo/`**: UI and video build are out of scope for a no-behaviour-change pass.
 - **`docs/IMPROVEMENTS.md`, `docs/SPRITES.md`, `docs/SUBMISSION.md`**: dated records of earlier rounds, kept as written.
-- **File name as source id** (two same-named files overwrite each other): documented behaviour, changing it changes stored data.
-- **Default auth-file path `~/proj/auth.json`**: odd default, but changing it is a config change.
+- **File name as source id** (two same-named files overwrite each other): documented behaviour, changing it changes stored data. *(Changed in December 2026: parent directories are added on a clash; see the README.)*
+- **Default auth-file path `~/proj/auth.json`**: odd default, but changing it is a config change. *(Changed in December 2026 to `~/.config/logdet/auth.json`.)*
 
 ## Results
 

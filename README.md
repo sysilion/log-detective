@@ -5,7 +5,7 @@
 ```
 $ logdet ask "어제 새벽 3시에 왜 느려졌어?"     # (abbreviated example output)
 🔎 window: 2026-11-23 03:00  (02:30 → 04:00)
-   vector=pinecone embed=hash llm=gemini(sprites-connector):gemini-3.5-flash-lite
+   vector=pinecone embed=hash llm=gemini(sprites-connector):gemini-4-hydrogen
    p95/min ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁████████████████████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
 
 02:59~03:27 사이 p95 지연이 141ms → 3.2s(약 23배)로 치솟았고 5xx 비율은 최대 38%였습니다.
@@ -60,11 +60,13 @@ logdet ask "Why did checkout slow down at 3am yesterday?"
 logdet serve --port 8080    # web UI at http://localhost:8080
 ```
 
-Use your own logs: `logdet ingest /var/log/nginx/access.log ./app.jsonl --reset`. The file name is the source id, so two files with the same name in different directories overwrite each other.
+`logdet serve` listens on this machine only. The UI has no login, and answers quote log lines, so pass `--host 0.0.0.0` only behind a proxy or on a network you trust. The Sprite setup script does that, because the Sprite URL is proxied.
 
-Local dev against the real services (optional): keys are read from an auth file (default `~/proj/auth.json`, override with
+Use your own logs: `logdet ingest /var/log/nginx/access.log ./app.jsonl --reset`. The file name is the source id. When another file already has that id, parent directories are added (`app.log`, then `app2/app.log`), and each path keeps its id in later runs. If an older version merged or overwrote files with the same name, ingest them once with `--reset`.
+
+Local dev against the real services (optional): keys are read from an auth file (default `~/.config/logdet/auth.json`, override with
 `LOGDET_AUTH_FILE`; format `{"pinecone": {"type": "api", "key": "..."}, "google": {...}, "ollama": {...}}`) or from the env vars
-`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file.
+`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file. `logdet doctor` and the start-up line of the services name where each key and webhook came from, never the value.
 
 ## Deploy on a Sprite
 
@@ -80,7 +82,7 @@ Local dev against the real services (optional): keys are read from an auth file 
    - Access policy: allow sprites named `log-detective`, or allow all.
 2. Deploy:
    ```sh
-   SPRITE=log-detective ./scripts/sprite-deploy.sh   # uploads code, ingests sample data, starts the web service
+   SPRITE=log-detective ./scripts/sprite-deploy.sh   # uploads git HEAD (stops on uncommitted changes), ingests sample data, starts the web service
    sprite url update -s log-detective --auth public  # optional: public demo URL
    sprite exec -s log-detective -- ~/.local/bin/logdet ask "어제 새벽 3시에 왜 느려졌어?"
    ```
@@ -88,7 +90,7 @@ Local dev against the real services (optional): keys are read from an auth file 
 
 ## Configuration
 
-Every setting is an environment variable with a safe default. Secrets can also come from the auth file (`LOGDET_AUTH_FILE`, default `~/proj/auth.json`, format `{"<provider>": {"type": "api", "key": "..."}}`; providers `pinecone`, `google`, `ollama`, `slack`, `discord`, `webhook`, and `elasticsearch` with `key` or `user`/`password`).
+Every setting is an environment variable with a safe default. Secrets can also come from the auth file (`LOGDET_AUTH_FILE`, default `~/.config/logdet/auth.json`, format `{"<provider>": {"type": "api", "key": "..."}}`; providers `pinecone`, `google`, `ollama`, `slack`, `discord`, `webhook`, and `elasticsearch` with `key` or `user`/`password`).
 
 | variable | default | meaning |
 |---|---|---|
@@ -97,7 +99,7 @@ Every setting is an environment variable with a safe default. Secrets can also c
 | `LOGDET_TZ` | system tz | timezone for questions and naive timestamps |
 | `LOGDET_NOW` | – | pin "now" (ISO 8601) for demos; also used by retention and watch |
 | `LOGDET_WINDOW` | `120` | chunk window in seconds |
-| `LOGDET_AUTH_FILE` | `~/proj/auth.json` | local key file (direct-API mode) |
+| `LOGDET_AUTH_FILE` | `~/.config/logdet/auth.json` | local key file (direct-API mode) |
 | `LOGDET_DISCOVER` | `auto` | `0` disables Sprites gateway discovery |
 | **vector store / embeddings** | | |
 | `LOGDET_VECTOR` | `auto` | `pinecone` (connector or key) / `local` |
@@ -108,7 +110,7 @@ Every setting is an environment variable with a safe default. Secrets can also c
 | `LOGDET_PINECONE_EMBED_MODEL` / `LOGDET_OLLAMA_EMBED_MODEL` | `multilingual-e5-large` / `nomic-embed-text` | embedding models |
 | **LLM** | | |
 | `LOGDET_LLM` | `auto` | `auto` (Gemini → Ollama Cloud → local ollama → rule-based) / `gemini` / `ollama` / `ollama-local` / `none` |
-| `LOGDET_GEMINI_MODEL` / `LOGDET_GEMINI_GATEWAY` / `GEMINI_API_KEY` | `gemini-3.5-flash-lite` / discovered / – | Gemini |
+| `LOGDET_GEMINI_MODEL` / `LOGDET_GEMINI_GATEWAY` / `GEMINI_API_KEY` | `gemini-4-hydrogen` (falls back to `gemini-3.5-flash-lite` on 429/5xx) / discovered / – | Gemini |
 | `LOGDET_MODEL` / `LOGDET_OLLAMA_GATEWAY` / `OLLAMA_API_KEY` / `OLLAMA_HOST` | `gemma4:31b` / discovered / – / `127.0.0.1:11434` | Ollama Cloud or local |
 | **public web endpoint** | | |
 | `LOGDET_ASK_PER_IP_PER_HOUR` / `LOGDET_ASK_DAILY_BUDGET` | `20` / `300` | `/api/ask` quota guard |
@@ -151,7 +153,7 @@ sprite-env services create tail --cmd /home/sprite/.local/bin/logdet --args "tai
 
 The route is disabled unless `LOGDET_INGEST_TOKEN` is set, and **it stays disabled on the public demo Sprite**. The body can be NDJSON, a JSON array (Fluent Bit `format json`) or plain lines. Lines without a timestamp are stamped with the arrival time.
 
-- **Idempotent.** Events are deduplicated by a hash of source, timestamp and raw line, and an optional `Idempotency-Key` header replays the stored response for 7 days. A retried batch is never double counted, in the stats store or in the vectors.
+- **Idempotent.** Events are deduplicated by a hash of source, timestamp and raw line. Identical lines inside one batch all count (the hash includes their ordinal); identical lines with the same timestamp in *different* batches cannot be told from a retry and count once. An optional `Idempotency-Key` header replays the stored response for 7 days. A retried batch is never double counted, in the stats store or in the vectors.
 - **Atomic.** If the vector upsert fails, nothing from the batch is kept and the response is `503` + `Retry-After`.
 - **Status codes.** `200` ok · `401` bad token · `411` no Content-Length · `413` body over `LOGDET_INGEST_MAX_BYTES` (1 MB) · `429` + `Retry-After` over `LOGDET_INGEST_PER_MINUTE` (120) · `503` + `Retry-After` when busy or a backend is down. **Senders should retry 5xx/429 and never other 4xx.**
 
@@ -207,7 +209,7 @@ buffer.max_size = 268435488
 buffer.when_full = "block"
 ```
 
-There is also a minimal, dependency-free shipper. It uses exponential backoff, honours `Retry-After`, and sends an `Idempotency-Key` per batch:
+There is also a minimal, dependency-free shipper. It sends a partial batch after `--flush` seconds (default 5), uses exponential backoff, honours `Retry-After`, and sends an `Idempotency-Key` per batch:
 
 ```sh
 LOGDET_INGEST_TOKEN=... python3 scripts/ship.py https://<sprite>.sprites.app nginx < access.log
@@ -357,7 +359,7 @@ The public URL serves only `GET /`, `GET /api/health`, `GET /api/alerts`, `POST 
 ## Development
 
 ```sh
-uv run --extra dev pytest -q    # 103 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests, golden characterization tests
+uv run --extra dev pytest -q    # 146 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests, golden characterization tests
 ```
 
 The golden files in `tests/golden/` pin the statistics, evidence, prompt, rule-based report, chunk ids and watch findings for the seeded sample incident. After an intended change to any of those, regenerate them with `LOGDET_UPDATE_GOLDEN=1 uv run --extra dev pytest -q tests/test_characterization.py` and review the diff. CI (GitHub Actions) runs the suite on Python 3.10 and 3.13.

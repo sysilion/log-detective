@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterator
@@ -42,18 +44,21 @@ class Detective:
         self.cfg.ensure_home()
         self.store = Store(self.cfg.db_path)
         self._vs = self._emb = None
+        self._init_lock = threading.RLock()  # requests may be the first users of vs / emb at the same time
 
     @property
     def vs(self):
-        if self._vs is None:
-            self._vs = get_vector_store(self.cfg)
-        return self._vs
+        with self._init_lock:
+            if self._vs is None:
+                self._vs = get_vector_store(self.cfg)
+            return self._vs
 
     @property
     def emb(self):
-        if self._emb is None:
-            self._emb = get_embedder(self.cfg)
-        return self._emb
+        with self._init_lock:
+            if self._emb is None:
+                self._emb = get_embedder(self.cfg)
+            return self._emb
 
     def embed_dim(self) -> int:
         """Vector size of the active embedder (one probe call; Pinecone needs it for index checks)."""
@@ -70,17 +75,22 @@ class Detective:
                 f"(via {self.vs.via})")
         total_ev = total_ch = 0
         for f in iter_log_files(paths):
-            source = f.name
+            source = self.store.file_source(f)
             with open(f, encoding="utf-8", errors="replace") as fh:
                 events = list(parse_lines(fh, source, self.cfg.tz))
+            chunks = build_chunks(events, self.cfg.window_seconds)
+            # vectors of windows the file no longer has would be cited with line numbers that moved
+            stale = self.store.chunk_ids(source) - {c.id for c in chunks}
+            if stale:
+                self.vs.delete_ids(sorted(stale))
             self.store.remove_source(source)
             self.store.add_events(events)
-            chunks = build_chunks(events, self.cfg.window_seconds)
             self.store.add_chunks(chunks)
             self.upsert_chunks(chunks)
             total_ev += len(events)
             total_ch += len(chunks)
-            log(f"  {source}: {len(events)} events -> {len(chunks)} chunks")
+            log(f"  {source}: {len(events)} events -> {len(chunks)} chunks"
+                + (f" ('{f.name}' is another file or a pushed source)" if source != f.name else ""))
         if self.vs.name == "pinecone" and total_ch:
             try:
                 log(f"pinecone namespace '{self.cfg.pinecone_namespace}': {self.vs.wait_until(total_ch)} vectors")
@@ -128,14 +138,19 @@ class Detective:
         return out
 
     # ------------------------------------------------------------ ask
-    def prepare(self, question: str, now: datetime | None = None, tr: TimeRange | None = None) -> Investigation:
-        """Phase 1 (local, fast): time range, baseline stats, retrieval and evidence. Touches SQLite.
+    def prepare(self, question: str, now: datetime | None = None, tr: TimeRange | None = None,
+                db_lock=None) -> Investigation:
+        """Phase 1 (fast): time range, baseline stats, retrieval and evidence.
 
-        `tr` overrides the range parsed from the question (watch mode passes its lookback window)."""
+        `tr` overrides the range parsed from the question (watch mode passes its lookback window).
+        `db_lock` guards a shared SQLite connection. It is held for the SQLite steps only, not while the
+        embedder and the vector store are queried, which can be network calls. Callers must not hold it."""
         t0 = time.time()
+        db_lock = db_lock or nullcontext()
         now = now or self.cfg.now()
-        tr = tr or parse_time_range(question, now, self.cfg.tz, self.store.time_range())
-        stats = analyze(self.store, tr.start_ts, tr.end_ts)
+        with db_lock:
+            tr = tr or parse_time_range(question, now, self.cfg.tz, self.store.time_range())
+            stats = analyze(self.store, tr.start_ts, tr.end_ts)
 
         query = question + "\n" + "\n".join(s["sig"] for s in stats.signatures[:5])
         lo, hi = tr.start_ts - 1800, tr.end_ts
@@ -145,8 +160,12 @@ class Detective:
             hits = self.vs.query(qv, top_k=8, start=lo, end=hi)
         except Exception as e:  # embedder or vector store unreachable: rank this window's chunks locally
             retrieval_error = f"{self.vs.name}/{self.emb.name}: {str(e)[:200]}"
-            hits = local_rerank(self.store.chunks_between(lo, hi), query, top_k=8)
-        return Investigation(question, tr, stats, self._evidence(stats, hits), hits, retrieval_error, t0)
+            with db_lock:
+                chunks = self.store.chunks_between(lo, hi)
+            hits = local_rerank(chunks, query, top_k=8)
+        with db_lock:
+            evidence = self._evidence(stats, hits)
+        return Investigation(question, tr, stats, evidence, hits, retrieval_error, t0)
 
     def _prompt(self, inv: Investigation) -> str:
         return build_prompt(inv.question, inv.tr, inv.stats, inv.evidence, self.cfg.tz)

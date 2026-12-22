@@ -26,6 +26,24 @@ def test_slack_blocks():
     assert len(long["blocks"][2]["text"]["text"]) <= 3000 and long["blocks"][-1]["type"] != "context"
 
 
+def test_slack_escapes_log_text():
+    """Regression: a log line could ping the whole channel or show a disguised link in the alert."""
+    evil = "GET /<!channel>?a=1&b=2 <https://evil.example|log in> ```"
+    p = build_slack({**F, "summary": evil, "reasons": [evil], "llm": "<!here>",
+                     "evidence": [{"cite": "E1", "source": "a.log", "lineno": 1, "line": evil}]}, KST, "https://demo")
+    ui = p["blocks"].pop()
+    assert ui["elements"][0]["text"] == "<https://demo|Open log-detective>"  # our own link still works
+    texts = [p["text"]] + [f["text"] for f in p["blocks"][1]["fields"]] + \
+        [b["text"]["text"] for b in p["blocks"][2:]]
+    assert not any("<" in t or ">" in t for t in texts)
+    assert "/&lt;!channel&gt;?a=1&amp;b=2 &lt;https://evil.example|log in&gt;" in p["blocks"][2]["text"]["text"]
+    code = p["blocks"][3]["text"]["text"]
+    assert code.startswith("```") and code.endswith("```") and code.count("```") == 2
+    # cutting never leaves half an entity and the limit holds after escaping
+    long = build_slack({**F, "summary": "<" * 5000}, KST)["blocks"][2]["text"]["text"]
+    assert len(long) <= 3000 and long == "&lt;" * (len(long) // 4) + "…"
+
+
 def test_discord_embed_limits():
     p = build_discord({**F, "summary": "z" * 9000}, KST, "https://demo")
     e = p["embeds"][0]

@@ -181,6 +181,81 @@ def test_ingest_is_idempotent_and_atomic(ingest_server):
     assert r5["accepted"] == 1 and d.store.counts()[0] == 4
 
 
+@pytest.mark.parametrize("ingest_server", [100], indirect=True)
+def test_ingest_counts_identical_lines_of_one_second(ingest_server):
+    """Regression: a burst of the same line within one second was stored as a single event."""
+    base, d = ingest_server
+    ok = {"Authorization": "Bearer s3cret-token"}
+    burst = b"2026-11-23 03:00:01 ERROR pool exhausted\n" * 30
+    _, r1 = call(base + "/api/ingest?source=app", "POST", burst, ok)
+    assert (r1["accepted"], r1["duplicates"]) == (30, 0) and d.store.counts()[0] == 30
+    _, r2 = call(base + "/api/ingest?source=app", "POST", burst, ok)  # a retry adds nothing
+    assert (r2["accepted"], r2["duplicates"]) == (0, 30) and d.store.counts()[0] == 30
+
+
+class Gate:
+    """Wraps a function so that it blocks (like a slow network call) until released."""
+
+    def __init__(self, fn):
+        self.fn, self.entered, self.release = fn, threading.Event(), threading.Event()
+
+    def __call__(self, *a, **kw):
+        self.entered.set()
+        assert self.release.wait(10)
+        return self.fn(*a, **kw)
+
+
+def in_background(*args):
+    out = []
+    th = threading.Thread(target=lambda: out.append(call(*args)))
+    th.start()
+    return th, out
+
+
+def test_slow_embedder_does_not_block_other_requests(ingest_server, monkeypatch):
+    """Regression: the question held the database lock while waiting for the embedder / vector store."""
+    base, d = ingest_server
+    ok = {"Authorization": "Bearer s3cret-token"}
+    gate = Gate(d.emb.embed)
+    monkeypatch.setattr(d.emb, "embed", lambda texts, kind="passage": (gate if kind == "query" else gate.fn)(texts, kind))
+    th, out = in_background(base + "/api/ask", "POST", {"q": "why slow at 3am?"})
+    try:
+        assert gate.entered.wait(10)
+        assert call(base + "/api/health")[0] == 200
+        code, r = call(base + "/api/ingest?source=app", "POST", b"2026-11-23 03:00:01 ERROR x\n", ok)
+        assert code == 200 and r["accepted"] == 1
+        assert not out  # the question is still waiting
+    finally:
+        gate.release.set()
+        th.join(20)
+    assert out[0][0] == 200 and out[0][1]["retrieval_fallback"] is False
+
+
+@pytest.mark.parametrize("ingest_server", [100], indirect=True)
+def test_slow_vector_upsert_does_not_block_questions(ingest_server, monkeypatch):
+    """Regression: push ingest held the same lock during its vector upsert. The batch is large enough that
+    SQLite would spill it to disk, and lock the file, before the commit."""
+    base, d = ingest_server
+    d.cfg.ingest_max_bytes = 5_000_000
+    ok = {"Authorization": "Bearer s3cret-token"}
+    call(base + "/api/ingest?source=app", "POST", b"2026-11-23 02:00:00 INFO first\n", ok)
+    gate = Gate(d.vs.upsert)
+    monkeypatch.setattr(d.vs, "upsert", gate)
+    big = "".join(f"2026-11-23 03:{i // 60 % 60:02d}:{i % 60:02d} ERROR {i} {'x' * 900}\n" for i in range(3000)).encode()
+    th, out = in_background(base + "/api/ingest?source=app", "POST", big, ok)
+    try:
+        assert gate.entered.wait(20)
+        code, h = call(base + "/api/health")
+        assert code == 200 and h["events"] == 1  # the open batch is not visible yet
+        assert call(base + "/api/ask", "POST", {"q": "why slow at 2am?"})[0] == 200
+        assert not out
+    finally:
+        gate.release.set()
+        th.join(30)
+    assert out[0][0] == 200 and out[0][1]["accepted"] == 3000
+    assert call(base + "/api/health")[1]["events"] == 3001
+
+
 def test_alerts_endpoint_and_watch_trigger(ingest_server):
     base, d = ingest_server
     code, res = call(base + "/api/alerts")
@@ -197,6 +272,24 @@ def trigger_server(det):
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
     det.cfg.trigger_token = ""
+
+
+def test_slow_elasticsearch_does_not_block_push_ingest(ingest_server, monkeypatch):
+    base, d = ingest_server
+    d.cfg.trigger_token = "trig-123"
+    monkeypatch.setenv("LOGDET_ES_URL", "http://es.invalid")
+    gate = Gate(lambda *a, **kw: {"hits": {"hits": []}})
+    monkeypatch.setattr("logdet.es.request_json", gate)
+    th, out = in_background(base + "/api/run/pull-es", "POST", b"{}", {"Authorization": "Bearer trig-123"})
+    try:
+        assert gate.entered.wait(10)
+        code, r = call(base + "/api/ingest?source=app", "POST", b"2026-11-23 03:00:01 ERROR x\n",
+                       {"Authorization": "Bearer s3cret-token"})
+        assert code == 200 and r["accepted"] == 1 and not out
+    finally:
+        gate.release.set()
+        th.join(20)
+    assert out[0][0] == 200 and out[0][1]["fetched"] == 0
 
 
 def test_watch_trigger_runs_one_cycle(trigger_server, det):

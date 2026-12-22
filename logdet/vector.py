@@ -3,11 +3,22 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import sys
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from .config import Config
 from .net import HTTPError, pinecone_control, pinecone_gateway, request_json
+from .util import write_json_atomic
+
+try:
+    import fcntl
+except ImportError:  # Windows: no lock between processes
+    fcntl = None
 
 
 def time_overlap_filter(start: float | None, end: float | None) -> dict | None:
@@ -17,37 +28,83 @@ def time_overlap_filter(start: float | None, end: float | None) -> dict | None:
 
 
 class LocalVectorStore:
-    """Brute-force cosine search over a JSON file. Good for tests and offline demos."""
+    """Brute-force cosine search over a JSON file. Good for tests and offline demos.
+
+    Several processes may share the file (`serve` with push ingest next to `tail`): every change happens
+    under a file lock on top of the current file, and searches reload a file that changed. `items` is never
+    modified in place, so a search can run in one thread while another one writes.
+    """
     name = "local"
 
     def __init__(self, path: Path):
         self.path = path
         self.items: dict[str, dict] = {}
-        if path.exists():
-            self.items = json.loads(path.read_text())
+        self._seen: tuple | None = None  # identity of the file version held in `items`
+        self._damaged = False
+        self._lock = threading.RLock()
+        self._refresh()
 
-    def _save(self) -> None:
-        self.path.write_text(json.dumps(self.items))
+    def _refresh(self) -> None:
+        """Load the file if it is not the version already in memory."""
+        with self._lock:
+            try:
+                st = self.path.stat()
+                version = (st.st_ino, st.st_mtime_ns, st.st_size)
+                if version == self._seen:
+                    return
+                raw = self.path.read_bytes()
+            except FileNotFoundError:
+                self.items, self._seen, self._damaged = {}, None, False
+                return
+            try:
+                items, self._damaged = json.loads(raw), False
+                if not isinstance(items, dict):
+                    raise ValueError("not a JSON object")
+            except ValueError:  # e.g. cut off by a crash of a version that wrote in place
+                items, self._damaged = {}, True
+                print(f"warning: {self.path} is damaged, starting with an empty vector store; "
+                      "ingest the logs again to rebuild it", file=sys.stderr)
+            self.items, self._seen = items, version
+
+    @contextmanager
+    def _changing(self) -> Iterator[dict[str, dict]]:
+        """A copy of the current items to modify; it is saved, and only then used, when the block ends."""
+        with self._lock, open(self.path.with_suffix(".lock"), "w") as lock:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)  # released when the file is closed
+            self._refresh()
+            items = dict(self.items)
+            yield items
+            if self._damaged:
+                os.replace(self.path, self.path.with_suffix(".damaged"))
+            write_json_atomic(self.path, items, indent=None)
+            st = self.path.stat()
+            self.items, self._seen, self._damaged = items, (st.st_ino, st.st_mtime_ns, st.st_size), False
 
     def reset(self) -> None:
-        self.items = {}
-        self._save()
+        with self._changing() as items:
+            items.clear()
 
     def upsert(self, vectors: list[dict]) -> None:
-        for v in vectors:
-            self.items[v["id"]] = {"values": v["values"], "metadata": v["metadata"]}
-        self._save()
+        with self._changing() as items:
+            for v in vectors:
+                items[v["id"]] = {"values": v["values"], "metadata": v["metadata"]}
+
+    def delete_ids(self, ids: list[str]) -> None:
+        with self._changing() as items:
+            for i in ids:
+                items.pop(i, None)
 
     def prune(self, cutoff: float, dim: int, dry_run: bool = False) -> int:
+        self._refresh()
         old = [k for k, it in self.items.items() if it["metadata"].get("ts_end", cutoff) < cutoff]
         if old and not dry_run:
-            for k in old:
-                del self.items[k]
-            self._save()
+            self.delete_ids(old)
         return len(old)
 
     def query(self, vector: list[float], top_k: int, start: float | None = None,
               end: float | None = None) -> list[dict]:
+        self._refresh()
         nq = math.sqrt(sum(x * x for x in vector)) or 1.0
         scored = []
         for vid, it in self.items.items():
@@ -122,9 +179,11 @@ class PineconeStore:
         return n
 
     def reset(self) -> None:
+        self._delete({"deleteAll": True})
+
+    def _delete(self, what: dict) -> None:
         try:
-            request_json("POST", self._host() + "/vectors/delete",
-                         {"deleteAll": True, "namespace": self.ns}, self.headers)
+            request_json("POST", self._host() + "/vectors/delete", {**what, "namespace": self.ns}, self.headers)
         except HTTPError as e:
             if e.status != 404:  # namespace not found is fine
                 raise
@@ -139,8 +198,7 @@ class PineconeStore:
 
     def delete_ids(self, ids: list[str], batch: int = 1000) -> None:
         for i in range(0, len(ids), batch):
-            request_json("POST", self._host() + "/vectors/delete",
-                         {"ids": ids[i:i + batch], "namespace": self.ns}, self.headers)
+            self._delete({"ids": ids[i:i + batch]})
 
     def prune(self, cutoff: float, dim: int, dry_run: bool = False, max_rounds: int = 20) -> int:
         """Delete expired vectors: query IDs by metadata filter, then delete by ID in batches.
