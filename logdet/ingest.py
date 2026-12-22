@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Iterable, Iterator
 
 from .parse import Event, parse_line, parse_lines
-from .store import build_chunks
+from .store import Store, build_chunks
 from .util import write_json_atomic
 
 CHECKPOINT_FILE = "checkpoints.json"
@@ -64,16 +64,18 @@ class Checkpoints:
 class IncrementalIngestor:
     """Adds events for one source and refreshes only the windows they touch."""
 
-    def __init__(self, det):
+    def __init__(self, det, store: Store | None = None):
+        """`store` is a separate SQLite connection for the writes (default: the one of `det`)."""
         self.det = det
         self.cfg = det.cfg
+        self.store = store or det.store
 
     def add(self, source: str, events: list[Event], hashes: list[str] | None = None) -> dict:
         """Store events and upsert their windows atomically: if the vector upsert fails, nothing is kept,
         so a retried batch is processed again in full (and event hashes stop double counting)."""
         if not events:
             return {"events": 0, "chunks": 0}
-        st = self.det.store
+        st = self.store
         try:
             st.add_events(events, commit=False, hashes=hashes)
             w = self.cfg.window_seconds
@@ -102,7 +104,7 @@ class IncrementalIngestor:
             h = event_hash(e)
             nth[h] += 1
             hashes.append(event_hash(e, nth[h]) if keep_repeats else h)
-        known = self.det.store.known_hashes(hashes)
+        known = self.store.known_hashes(hashes)
         keep, keep_h, seen = [], [], set()
         for e, h in zip(events, hashes):
             if h in known or h in seen:
@@ -117,7 +119,7 @@ class IncrementalIngestor:
 
     def renumber(self, source: str, events: list[Event]) -> list[Event]:
         """Give events per-source sequence numbers continuing after what is already stored."""
-        base = self.det.store.max_lineno(source)
+        base = self.store.max_lineno(source)
         for i, e in enumerate(events, 1):
             e.lineno = base + i
             e.source = source

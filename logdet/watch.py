@@ -209,8 +209,7 @@ class Watcher:
         start, end = ev["window"]
         tr = TimeRange(datetime.fromtimestamp(start, tz), datetime.fromtimestamp(end, tz),
                        f"watch {w.name}", explicit=True)
-        with lock:
-            inv = self.det.prepare(w.question, now=datetime.fromtimestamp(end, tz), tr=tr)
+        inv = self.det.prepare(w.question, now=datetime.fromtimestamp(end, tz), tr=tr, db_lock=lock)
         res = self.det.answer(inv, use_llm=w.use_llm)  # LLM only here: flagged + new incident
         if w.use_llm and res.get("llm_error"):  # one alert = one LLM call; worth one retry on a hiccup
             time.sleep(3)

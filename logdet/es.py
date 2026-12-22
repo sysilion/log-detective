@@ -26,6 +26,7 @@ from .config import auth_entry, env
 from .ingest import Checkpoints, IncrementalIngestor
 from .net import HTTPError, request_json
 from .parse import ERROR_LEVELS, Event
+from .store import Store
 
 DEFAULT_FIELDS = {
     "message": ["message", "log", "msg", "event.original"],
@@ -178,8 +179,8 @@ def _ingest_page(ing: IncrementalIngestor, hits: list[dict], es: ESConfig, fmap:
     return newest
 
 
-def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
-    """Fetch documents newer than the checkpoint and ingest them idempotently."""
+def pull_once(det, es: ESConfig | None = None, log=print, store: Store | None = None) -> dict:
+    """Fetch documents newer than the checkpoint and ingest them idempotently (into `store` when given)."""
     es = es or ESConfig()
     if not es.url:
         raise RuntimeError("LOGDET_ES_URL is not set")
@@ -191,7 +192,7 @@ def pull_once(det, es: ESConfig | None = None, log=print) -> dict:
     extra_filters = [uq] if uq else []
 
     pit = _open_pit(es, hdr)
-    ing = IncrementalIngestor(det)
+    ing = IncrementalIngestor(det, store)
     stats = {"fetched": 0, "accepted": 0, "duplicates": 0, "pages": 0, "mode": "pit" if pit else "range"}
     max_ts, search_after, range_lower = lower, None, lower
     try:
