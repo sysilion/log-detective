@@ -7,6 +7,7 @@ Webhook URLs are secrets: they are never printed or logged; errors name the targ
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +26,13 @@ DISCORD_FIELD_MAX = 1024
 
 def _cut(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _mrkdwn(s: str, n: int) -> str:
+    """Escape text for a Slack mrkdwn field and cut it to `n` characters. Log lines and summaries written from
+    them are untrusted: unescaped, `<!channel>` pings everyone and `<url|text>` is a disguised link."""
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return s if len(s) <= n else re.sub(r"&[a-z]{0,3}$", "", s[: n - 1]) + "…"  # never half an entity
 
 
 def targets(file_cfg: dict | None = None) -> dict[str, str]:
@@ -55,8 +63,10 @@ def _window(f: dict, tz) -> str:
 
 
 def _cited(f: dict, n: int = 3) -> str:
-    return "\n".join(f"[{e.get('cite', '')}] {e.get('source')}:{e.get('lineno')} {e.get('line', '')[:220]}"
+    """The top cited lines for a code block; backtick fences inside them must not close that block."""
+    text = "\n".join(f"[{e.get('cite', '')}] {e.get('source')}:{e.get('lineno')} {e.get('line', '')[:220]}"
                      for e in (f.get("evidence") or [])[:n])
+    return text.replace("```", "'''")
 
 
 def build_slack(f: dict, tz, ui_url: str = "") -> dict:
@@ -65,18 +75,18 @@ def build_slack(f: dict, tz, ui_url: str = "") -> dict:
         {"type": "section", "fields": [
             {"type": "mrkdwn", "text": f"*Severity*\n{f.get('severity', '-')}"},
             {"type": "mrkdwn", "text": f"*Window*\n{_window(f, tz)}"},
-            {"type": "mrkdwn", "text": f"*Why*\n{_cut('; '.join(f.get('reasons') or []) or '-', 900)}"},
-            {"type": "mrkdwn", "text": f"*Model*\n{f.get('llm') or '-'}"},
+            {"type": "mrkdwn", "text": f"*Why*\n{_mrkdwn('; '.join(f.get('reasons') or []) or '-', 900)}"},
+            {"type": "mrkdwn", "text": f"*Model*\n{_mrkdwn(f.get('llm') or '-', 200)}"},
         ]},
-        {"type": "section", "text": {"type": "mrkdwn", "text": _cut(f.get("summary") or "-", SLACK_TEXT_MAX)}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": _mrkdwn(f.get("summary") or "-", SLACK_TEXT_MAX)}},
     ]
     cited = _cited(f)
     if cited:
         blocks.append({"type": "section", "text": {"type": "mrkdwn",
-                                                   "text": "```" + _cut(cited, SLACK_TEXT_MAX - 6) + "```"}})
+                                                   "text": "```" + _mrkdwn(cited, SLACK_TEXT_MAX - 6) + "```"}})
     if ui_url:
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"<{ui_url}|Open log-detective>"}]})
-    return {"text": _cut(f"{_title(f)}: {(f.get('summary') or '').splitlines()[0] if f.get('summary') else ''}", 300),
+    return {"text": _mrkdwn(f"{_title(f)}: {(f.get('summary') or '').splitlines()[0] if f.get('summary') else ''}", 300),
             "blocks": blocks}
 
 
