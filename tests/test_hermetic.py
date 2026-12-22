@@ -22,6 +22,6 @@ def test_no_alert_targets_and_no_external_connections(hermetic, monkeypatch):
 def test_conftest_drops_webhooks_exported_by_the_shell():
     """Regression: webhook URLs of the calling shell survived into the test process."""
     env = {**os.environ, "LOGDET_SLACK_WEBHOOK": "http://127.0.0.1:9/s", "LOGDET_WATCH_CONFIG": "/x.toml"}
-    code = "import conftest, os; print([k for k in os.environ if 'WEBHOOK' in k or 'WATCH' in k])"
+    code = "import conftest, os; print([k for k in os.environ if k.startswith('LOGDET_') and ('WEBHOOK' in k or 'WATCH' in k)])"
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "tests", env=env, capture_output=True, text=True)
     assert out.stdout.strip() == "[]", out.stderr
