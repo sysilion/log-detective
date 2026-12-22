@@ -44,6 +44,13 @@ class Chunk:
     text: str
 
 
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # one of them is gone
+        return False
+
+
 class Store:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -73,18 +80,27 @@ class Store:
         from another file already stored under that id ("app.log", then "app2/app.log").
 
         The choice is remembered per path, so it does not depend on which files a run lists or in what order.
-        Symlinks are not resolved: `current.log` stays one source when it is pointed at a new file."""
+        Symlinks are not resolved (`current.log` stays one source when it is pointed at a new file), but two
+        paths that lead to the same file right now share one source."""
         full = os.path.abspath(path)
         r = self.db.execute("SELECT source FROM file_sources WHERE path=?", (full,)).fetchone()
         if r:
             return r[0]
         parts = Path(full).parts
-        taken = {r[0] for r in self.db.execute("SELECT source FROM file_sources")}
+        taken = {r["source"]: r["path"] for r in self.db.execute("SELECT * FROM file_sources")}
+        for source, path in taken.items():
+            if os.path.basename(path) == parts[-1] and _same_file(path, full):
+                return source
         names = ("/".join(parts[-n:]) for n in range(1, len(parts)))
-        source = next((s for s in names if s not in taken), full)
+        source = next((s for s in names if s not in taken and not self._pushed(s)), full)
         self.db.execute("INSERT INTO file_sources VALUES (?,?)", (source, full))
         self.db.commit()
         return source
+
+    def _pushed(self, source: str) -> bool:
+        """True when the events of this source were pushed or pulled (only those carry a hash)."""
+        return self.db.execute("SELECT 1 FROM events WHERE source=? AND ehash IS NOT NULL LIMIT 1",
+                               (source,)).fetchone() is not None
 
     def chunk_ids(self, source: str) -> set[str]:
         return {r[0] for r in self.db.execute("SELECT id FROM chunks WHERE source=?", (source,))}
@@ -120,9 +136,9 @@ class Store:
         return r[0] if r else None
 
     def remember_key(self, key: str, response: str, ts: float) -> None:
-        self.db.execute("INSERT OR REPLACE INTO ingest_keys VALUES (?,?,?)", (key, ts, response))
-        self.db.execute("DELETE FROM ingest_keys WHERE ts < ?", (ts - 7 * 86400,))  # keys live 7 days
-        self.db.commit()
+        with self.db:  # commit, or roll back: an open transaction would lock out everyone else
+            self.db.execute("INSERT OR REPLACE INTO ingest_keys VALUES (?,?,?)", (key, ts, response))
+            self.db.execute("DELETE FROM ingest_keys WHERE ts < ?", (ts - 7 * 86400,))  # keys live 7 days
 
     def add_chunks(self, chunks: list[Chunk], commit: bool = True) -> None:
         self.db.executemany(
@@ -148,9 +164,9 @@ class Store:
         ev = self.db.execute("SELECT COUNT(*) FROM events WHERE ts < ?", (cutoff,)).fetchone()[0]
         ch = self.db.execute("SELECT COUNT(*) FROM chunks WHERE ts_end < ?", (cutoff,)).fetchone()[0]
         if not dry_run and (ev or ch):
-            self.db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
-            self.db.execute("DELETE FROM chunks WHERE ts_end < ?", (cutoff,))
-            self.db.commit()
+            with self.db:  # commit, or roll back: loops go on after an error and must not keep the lock
+                self.db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
+                self.db.execute("DELETE FROM chunks WHERE ts_end < ?", (cutoff,))
         return ev, ch
 
     def event_by_id(self, event_id: int) -> sqlite3.Row | None:

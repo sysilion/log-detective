@@ -46,14 +46,18 @@ def auth_key(provider: str) -> str:
 
 
 def key_sources() -> dict[str, str]:
-    """Where each configured API key comes from: the variable name or "auth file", never the key itself."""
+    """Where each API key and webhook URL comes from: the variable name or "auth file", never the value.
+    (Webhooks in the [alerts] table of the watch config are not listed.)"""
     out = {}
-    for name, var, provider in (("pinecone", "PINECONE_API_KEY", "pinecone"), ("gemini", "GEMINI_API_KEY", "google"),
-                                ("ollama", "OLLAMA_API_KEY", "ollama")):
-        if env(var):
-            out[name] = var
-        elif auth_key(provider):
-            out[name] = "auth file"
+    for name, provider, *names in (
+            ("pinecone", "pinecone", "PINECONE_API_KEY"), ("gemini", "google", "GEMINI_API_KEY"),
+            ("ollama", "ollama", "OLLAMA_API_KEY"),
+            ("elasticsearch", "elasticsearch", "LOGDET_ES_API_KEY", "LOGDET_ES_USER"),
+            ("slack", "slack", "LOGDET_SLACK_WEBHOOK"), ("discord", "discord", "LOGDET_DISCORD_WEBHOOK"),
+            ("webhook", "webhook", "LOGDET_ALERT_WEBHOOK")):
+        var = next((v for v in names if env(v)), "")
+        if var or auth_key(provider) or (name == "elasticsearch" and auth_entry(provider).get("user")):
+            out[name] = var or "auth file"
     return out
 
 

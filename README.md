@@ -66,7 +66,7 @@ Use your own logs: `logdet ingest /var/log/nginx/access.log ./app.jsonl --reset`
 
 Local dev against the real services (optional): keys are read from an auth file (default `~/.config/logdet/auth.json`, override with
 `LOGDET_AUTH_FILE`; format `{"pinecone": {"type": "api", "key": "..."}, "google": {...}, "ollama": {...}}`) or from the env vars
-`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file. `logdet doctor` and the start-up line of the services name where each key came from, never the key.
+`PINECONE_API_KEY`, `GEMINI_API_KEY` and `OLLAMA_API_KEY`. Never commit that file. `logdet doctor` and the start-up line of the services name where each key and webhook came from, never the value.
 
 ## Deploy on a Sprite
 
@@ -359,7 +359,7 @@ The public URL serves only `GET /`, `GET /api/health`, `GET /api/alerts`, `POST 
 ## Development
 
 ```sh
-uv run --extra dev pytest -q    # 140 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests, golden characterization tests
+uv run --extra dev pytest -q    # 146 tests: parsers, ko/en time parsing, offline e2e, fake-gateway connector, streaming and fallback tests, HTTP endpoint, incremental ingest, Elasticsearch, watch and alert tests, golden characterization tests
 ```
 
 The golden files in `tests/golden/` pin the statistics, evidence, prompt, rule-based report, chunk ids and watch findings for the seeded sample incident. After an intended change to any of those, regenerate them with `LOGDET_UPDATE_GOLDEN=1 uv run --extra dev pytest -q tests/test_characterization.py` and review the diff. CI (GitHub Actions) runs the suite on Python 3.10 and 3.13.

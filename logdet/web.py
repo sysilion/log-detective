@@ -67,8 +67,9 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
     # Writes keep their transaction open while the vectors are upserted (a failed upsert rolls it back), so
     # they get a connection of their own: questions and /api/health read the committed state meanwhile.
     db_lock = threading.Lock()  # det.store: questions, stats, watch
-    write_lock, write_store = threading.Lock(), Store(cfg.db_path)  # push ingest, pull-es
+    write_store = Store(cfg.db_path)  # push ingest, pull-es (guarded by ingestor.lock)
     write_store.db.execute("PRAGMA cache_spill=OFF")  # spilling a big batch early would lock out the readers
+    write_store.db.execute("PRAGMA busy_timeout=30000")  # a commit waits for a long read instead of failing
     ingest_limiter = MinuteLimiter(cfg.ingest_per_minute)
     ingestor = IncrementalIngestor(det, write_store)
     ingest_slots = threading.BoundedSemaphore(2)
@@ -190,8 +191,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 if path == "/api/run/watch":
                     found = watcher().run_once(db_lock=db_lock)
                     return self._json(200, {"new_findings": [public_finding(f) for f in found]})
-                with write_lock:
-                    res = pull_once(det, log=lambda *_: None, store=write_store)
+                res = pull_once(det, log=lambda *_: None, ing=ingestor)  # locks per page, not while fetching
                 return self._json(200, res)
             except Exception as e:
                 print(f"[web] run {path} failed: {e!r}")
@@ -221,7 +221,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
             body = self.rfile.read(n)
             key = (self.headers.get("Idempotency-Key") or "").strip()[:200]
             if key:
-                with write_lock:
+                with ingestor.lock:
                     prev = write_store.idempotent_response(f"{source}:{key}")
                 if prev:
                     return self._send(200, prev.encode(), "application/json")
@@ -229,7 +229,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
                 return self._json(503, {"error": "busy, retry later"}, {"Retry-After": "5"})
             try:
                 events = parse_payload(body, source, cfg.tz)
-                with write_lock:
+                with ingestor.lock:
                     res = ingestor.add_new(source, events, keep_repeats=True)
                     out = json.dumps({"accepted": res["events"], "duplicates": res["duplicates"],
                                       "windows_upserted": res["chunks"], "source": source})

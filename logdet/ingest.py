@@ -65,10 +65,12 @@ class IncrementalIngestor:
     """Adds events for one source and refreshes only the windows they touch."""
 
     def __init__(self, det, store: Store | None = None):
-        """`store` is a separate SQLite connection for the writes (default: the one of `det`)."""
+        """`store` is a separate SQLite connection for the writes (default: the one of `det`).
+        Threads that share an ingestor are serialized by `lock`."""
         self.det = det
         self.cfg = det.cfg
         self.store = store or det.store
+        self.lock = threading.RLock()
 
     def add(self, source: str, events: list[Event], hashes: list[str] | None = None) -> dict:
         """Store events and upsert their windows atomically: if the vector upsert fails, nothing is kept,
@@ -98,6 +100,10 @@ class IncrementalIngestor:
         With `keep_repeats` the n-th identical line of a batch is an event of its own: a service that logs the
         same error 30 times within one second must count as 30. A retried batch repeats the same ordinals and
         is still dropped. Repeats split over two batches look like a retry and are kept once."""
+        with self.lock:
+            return self._add_new(source, events, keep_repeats)
+
+    def _add_new(self, source: str, events: list[Event], keep_repeats: bool) -> dict:
         nth: Counter[str] = Counter()
         hashes = []
         for e in events:

@@ -27,6 +27,10 @@ def test_pull_es_loop_survives_a_prune_error(monkeypatch, capsys):
         cli._pull_loop(SimpleNamespace(loop=True, interval=1), SimpleNamespace(retention_days=30),
                        SimpleNamespace(prune=prune))
     assert len(pulls) == 2 and capsys.readouterr().out.count("prune error: pinecone down") == 2
+    with pytest.raises(SystemExit) as e:  # a single pass still reports the failure to cron
+        cli._pull_loop(SimpleNamespace(loop=False, interval=1), SimpleNamespace(retention_days=30),
+                       SimpleNamespace(prune=prune))
+    assert e.value.code == 1
 
 
 def test_serve_listens_on_loopback_unless_asked(monkeypatch):
@@ -41,16 +45,16 @@ def test_serve_listens_on_loopback_unless_asked(monkeypatch):
 
 def test_key_sources_name_the_origin_but_never_the_key(tmp_path, monkeypatch, capsys):
     f = tmp_path / "keys.json"
-    f.write_text('{"google": {"key": "SECRET-A"}, "ollama": {"key": "SECRET-B"}}')
+    f.write_text('{"google": {"key": "SECRET-A"}, "ollama": {"key": "SECRET-B"}, "slack": {"key": "SECRET-D"}}')
     monkeypatch.setattr(cli, "serve", lambda *a: None)
     monkeypatch.setattr(cli.signal, "signal", lambda *a: None)
     cli.main(["serve"])
-    assert "API keys: none (no auth file at /nonexistent/auth.json)" in capsys.readouterr().out
+    assert "credentials: none (no auth file at /nonexistent/auth.json)" in capsys.readouterr().out
     monkeypatch.setenv("LOGDET_AUTH_FILE", str(f))
     monkeypatch.setenv("OLLAMA_API_KEY", "SECRET-C")
     cli.main(["serve"])
     out = capsys.readouterr().out
-    assert "API keys: gemini from auth file, ollama from OLLAMA_API_KEY\n" in out and "SECRET" not in out
+    assert "credentials: gemini from auth file, ollama from OLLAMA_API_KEY, slack from auth file\n" in out and "SECRET" not in out
 
 
 def test_default_auth_file_is_not_a_personal_path(monkeypatch):

@@ -89,7 +89,8 @@ class Detective:
             self.upsert_chunks(chunks)
             total_ev += len(events)
             total_ch += len(chunks)
-            log(f"  {source}: {len(events)} events -> {len(chunks)} chunks")
+            log(f"  {source}: {len(events)} events -> {len(chunks)} chunks"
+                + (f" ('{f.name}' is another file or a pushed source)" if source != f.name else ""))
         if self.vs.name == "pinecone" and total_ch:
             try:
                 log(f"pinecone namespace '{self.cfg.pinecone_namespace}': {self.vs.wait_until(total_ch)} vectors")

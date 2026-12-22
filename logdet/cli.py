@@ -24,10 +24,10 @@ from .web import serve
 
 
 def _keys_line() -> str:
-    """One start-up line telling which API keys are in use and from where (names only)."""
+    """One start-up line telling which credentials are in use and from where (names only)."""
     found = ", ".join(f"{k} from {v}" for k, v in key_sources().items())
     missing = "" if os.path.isfile(auth_file_path()) else f" (no auth file at {auth_file_path()})"
-    return f"API keys: {found or 'none'}{missing}"
+    return f"credentials: {found or 'none'}{missing}"
 
 
 def cmd_ingest(args, cfg):
@@ -116,8 +116,10 @@ def _pull_loop(args, cfg, det):
         if cfg.retention_days:
             try:
                 det.prune()
-            except Exception as e:  # retention must never stop the pull
+            except Exception as e:  # retention must never stop the loop
                 say(f"[pull-es] prune error: {str(e)[:160]}")
+                if not args.loop:
+                    raise SystemExit(1)
         if not args.loop:
             return
         time.sleep(args.interval)

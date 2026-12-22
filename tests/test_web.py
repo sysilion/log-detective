@@ -274,6 +274,24 @@ def trigger_server(det):
     det.cfg.trigger_token = ""
 
 
+def test_slow_elasticsearch_does_not_block_push_ingest(ingest_server, monkeypatch):
+    base, d = ingest_server
+    d.cfg.trigger_token = "trig-123"
+    monkeypatch.setenv("LOGDET_ES_URL", "http://es.invalid")
+    gate = Gate(lambda *a, **kw: {"hits": {"hits": []}})
+    monkeypatch.setattr("logdet.es.request_json", gate)
+    th, out = in_background(base + "/api/run/pull-es", "POST", b"{}", {"Authorization": "Bearer trig-123"})
+    try:
+        assert gate.entered.wait(10)
+        code, r = call(base + "/api/ingest?source=app", "POST", b"2026-11-23 03:00:01 ERROR x\n",
+                       {"Authorization": "Bearer s3cret-token"})
+        assert code == 200 and r["accepted"] == 1 and not out
+    finally:
+        gate.release.set()
+        th.join(20)
+    assert out[0][0] == 200 and out[0][1]["fetched"] == 0
+
+
 def test_watch_trigger_runs_one_cycle(trigger_server, det):
     from logdet.watch import Watcher
     Watcher(det, log=lambda *_: None).reset()

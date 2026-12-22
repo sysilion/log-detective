@@ -1,13 +1,14 @@
 """Source ids of files that share a name, and the vectors of a file that is ingested again."""
 import json
 import os
+import sqlite3
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from logdet.agent import Detective
 from logdet.config import Config
-from logdet.ingest import follow_files
+from logdet.ingest import IncrementalIngestor, follow_files, parse_payload
 
 KST = ZoneInfo("Asia/Seoul")
 quiet = {"log": lambda *_: None}
@@ -102,3 +103,43 @@ def test_failed_vector_delete_keeps_the_stored_events(det, tmp_path, monkeypatch
     with pytest.raises(RuntimeError):
         det.ingest([str(f)], **quiet)
     assert stored(det) == {"app.log": "old"}  # a retry still knows which vectors to delete
+
+
+def test_two_paths_to_one_file_are_one_source(det, tmp_path, monkeypatch):
+    (tmp_path / "releases").mkdir()
+    f = tmp_path / "releases" / "app.log"
+    f.write_text(line(3, 0, "x"))
+    os.symlink(tmp_path / "releases", tmp_path / "current")
+    det.ingest([str(tmp_path / "current")], **quiet)
+    det.ingest([str(f)], **quiet)
+    monkeypatch.chdir(tmp_path / "current")
+    det.ingest(["app.log"], **quiet)
+    assert stored(det) == {"app.log": "x"} and det.store.counts()[0] == 1
+
+
+def test_file_does_not_replace_a_pushed_source_of_the_same_name(det, tmp_path):
+    pushed = parse_payload(line(2, 0, "pushed").encode(), "app.log", KST)
+    IncrementalIngestor(det).add_new("app.log", pushed)
+    f = tmp_path / "x" / "app.log"
+    f.parent.mkdir()
+    f.write_text(line(3, 0, "from file"))
+    logs = []
+    det.ingest([str(f)], log=logs.append)
+    assert stored(det) == {"app.log": "pushed", "x/app.log": "from file"}
+    assert "'app.log' is another file or a pushed source" in logs[0]
+
+
+def test_failed_prune_releases_the_database(det, tmp_path):
+    """The loops go on after a prune error; the transaction must not stay open and lock other writers out."""
+    f = tmp_path / "app.log"
+    f.write_text(line(3, 0, "x"))
+    det.ingest([str(f)], **quiet)
+    det.store.db.execute("PRAGMA busy_timeout=50")
+    reader = sqlite3.connect(det.cfg.db_path)
+    cur = reader.execute("SELECT * FROM events UNION ALL SELECT * FROM events")
+    cur.fetchone()  # an unfinished read blocks the commit
+    with pytest.raises(sqlite3.OperationalError):
+        det.store.prune(4e9)
+    assert not det.store.db.in_transaction
+    cur.close()
+    assert det.store.prune(4e9) == (1, 1)
