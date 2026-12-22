@@ -40,7 +40,14 @@ _EN_TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)", re
 _CLOCK_RE = re.compile(r"(?<![\d/:-])(\d{1,2}):(\d{2})(?![\d:])")
 
 
+def _span(n: int, unit: str) -> timedelta:
+    """"30", "min" -> 30 minutes; capped at a century, so an absurd number cannot overflow the date."""
+    seconds = 60 if unit.startswith(("분", "min")) else 86400 if unit.startswith(("일", "day")) else 3600
+    return timedelta(seconds=min(n * seconds, 36500 * 86400))
+
+
 def _find_time(q: str) -> tuple[int, int] | None:
+    """The first (hour, minute) in the question; numbers that are not a clock time ("13:75pm") are skipped."""
     m = _KO_TIME_RE.search(q)
     if m:
         period, h, mm, half = m.groups()
@@ -49,7 +56,7 @@ def _find_time(q: str) -> tuple[int, int] | None:
             h += 12
         if period in ("새벽", "오전", "아침") and h == 12:
             h = 0
-        if h <= 24:
+        if h <= 24 and mm < 60:
             return h % 24, mm
     m = _EN_TIME_RE.search(q)
     if m:
@@ -58,7 +65,8 @@ def _find_time(q: str) -> tuple[int, int] | None:
             h += 12
         if ap.startswith("a") and h == 12:
             h = 0
-        return h, mm
+        if h < 24 and mm < 60:
+            return h, mm
     m = _CLOCK_RE.search(q)
     if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
         return int(m.group(1)), int(m.group(2))
@@ -72,15 +80,11 @@ def parse_time_range(question: str, now: datetime, tz: tzinfo,
 
     m = _REL_RE.search(q)
     if m:
-        n, unit = int(m.group(1)), m.group(2).lower()
-        delta = (timedelta(minutes=n) if unit.startswith(("분", "min")) else
-                 timedelta(days=n) if unit.startswith(("일", "day")) else timedelta(hours=n))
-        return TimeRange(now - delta, now, f"last {m.group(1)}{m.group(2)}")
+        return TimeRange(now - _span(int(m.group(1)), m.group(2)), now, f"last {m.group(1)}{m.group(2)}")
 
     m = _AGO_RE.search(q)
     if m:
-        n, unit = int(m.group(1)), m.group(2).lower()
-        point = now - (timedelta(minutes=n) if unit.startswith(("분", "min")) else timedelta(hours=n))
+        point = now - _span(int(m.group(1)), m.group(2))
         return TimeRange(point - POINT_BEFORE, min(point + POINT_AFTER, now), f"{m.group(0)} ({point:%H:%M})")
 
     day: datetime | None = None
