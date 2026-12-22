@@ -98,7 +98,7 @@ def parse_time_range(question: str, now: datetime, tz: tzinfo,
         else:
             y, mo, d = now.year, int(g[5]), int(g[6])
         try:
-            day = datetime(y, mo, d, tzinfo=tz)
+            day = datetime(y, mo, d, tzinfo=tz) if 1970 < y < 9999 else None  # room for date arithmetic
         except ValueError:
             day = None
     if day is None:
