@@ -6,7 +6,7 @@
 
 Retries 5xx, 429 and network errors with exponential backoff (honouring Retry-After) so a push survives a
 cold Sprite wake; never retries other 4xx. Each batch carries an Idempotency-Key, so a retried batch is
-never double counted.
+never double counted. A partial batch is sent after --flush seconds even when no further line arrives.
 """
 from __future__ import annotations
 
@@ -14,15 +14,61 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import random
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from typing import Iterable, Iterator
 
 
-def send(url: str, token: str, body: bytes, max_wait: float = 300.0) -> dict | None:
-    key = hashlib.sha1(body).hexdigest()
+def batches(lines: Iterable[str], size: int, flush: float) -> Iterator[list[str]]:
+    """Group lines into lists of up to `size`; a partial batch is yielded `flush` seconds after its first line.
+
+    A thread does the blocking reads, so the deadline is kept while the input is silent.
+    """
+    q: queue.Queue = queue.Queue(maxsize=max(size, 1))  # bounded: a slow server must not fill the memory
+    end = object()
+
+    def read() -> None:
+        error = None
+        try:
+            for line in lines:
+                q.put(line)
+        except Exception as e:  # e.g. undecodable input: re-raised in the main thread
+            error = e
+        q.put((end, error))
+
+    threading.Thread(target=read, daemon=True).start()
+    buf: list[str] = []
+    deadline = 0.0
+    while True:
+        try:
+            item = q.get(timeout=max(deadline - time.monotonic(), 0) if buf else None)
+        except queue.Empty:
+            yield buf
+            buf = []
+            continue
+        if isinstance(item, tuple):
+            if buf:
+                yield buf
+            if item[1]:
+                raise item[1]
+            return
+        if not buf:
+            deadline = time.monotonic() + flush
+        buf.append(item)
+        if len(buf) >= size:
+            yield buf
+            buf = []
+
+
+def send(url: str, token: str, body: bytes, max_wait: float = 300.0, seq: int = 0) -> dict | None:
+    """POST one batch, retrying transient errors. `seq` numbers the batches of a run: two batches with the
+    same text are different log lines, while every retry of one batch keeps its key."""
+    key = hashlib.sha1(b"%d|" % seq + body).hexdigest()
     delay, waited = 1.0, 0.0
     while True:
         req = urllib.request.Request(url, data=body, method="POST", headers={
@@ -60,15 +106,8 @@ def main() -> None:
     a = ap.parse_args()
     token = os.environ.get("LOGDET_INGEST_TOKEN") or sys.exit("set LOGDET_INGEST_TOKEN")
     url = f"{a.base_url.rstrip('/')}/api/ingest?source={a.source}"
-    buf, last = [], time.time()
-    for line in sys.stdin:
-        buf.append(line)
-        if len(buf) >= a.batch or time.time() - last >= a.flush:
-            res = send(url, token, "".join(buf).encode())
-            print(res, file=sys.stderr)
-            buf, last = [], time.time()
-    if buf:
-        print(send(url, token, "".join(buf).encode()), file=sys.stderr)
+    for seq, batch in enumerate(batches(sys.stdin, a.batch, a.flush)):
+        print(send(url, token, "".join(batch).encode(), seq=seq), file=sys.stderr)
 
 
 if __name__ == "__main__":
