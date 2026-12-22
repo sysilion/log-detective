@@ -27,3 +27,13 @@ def test_pull_es_loop_survives_a_prune_error(monkeypatch, capsys):
         cli._pull_loop(SimpleNamespace(loop=True, interval=1), SimpleNamespace(retention_days=30),
                        SimpleNamespace(prune=prune))
     assert len(pulls) == 2 and capsys.readouterr().out.count("prune error: pinecone down") == 2
+
+
+def test_serve_listens_on_loopback_unless_asked(monkeypatch):
+    """Regression: the UI has no login but was bound to every interface by default."""
+    seen = []
+    monkeypatch.setattr(cli, "serve", lambda cfg, host, port: seen.append((host, port)))
+    monkeypatch.setattr(cli.signal, "signal", lambda *a: None)
+    cli.main(["serve"])
+    cli.main(["serve", "--host", "0.0.0.0", "--port", "9000"])
+    assert seen == [("127.0.0.1", 8080), ("0.0.0.0", 9000)]

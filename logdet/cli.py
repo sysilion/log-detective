@@ -268,7 +268,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_prune)
 
     p = sub.add_parser("serve", help="serve the web UI + JSON API")
-    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="bind address (default: this machine only; 0.0.0.0 opens the UI, which has no login, to the network)")
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(fn=cmd_serve)
 

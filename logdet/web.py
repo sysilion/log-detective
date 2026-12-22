@@ -273,7 +273,7 @@ def make_handler(det: Detective, cfg: Config, guard: AskGuard):
     return Handler
 
 
-def make_server(cfg: Config, host: str = "0.0.0.0", port: int = 8080,
+def make_server(cfg: Config, host: str = "127.0.0.1", port: int = 8080,
                 det: Detective | None = None, guard: AskGuard | None = None) -> ThreadingHTTPServer:
     det = det or Detective(cfg)
     guard = guard or AskGuard(cfg.ask_per_ip_per_hour, cfg.ask_daily_budget)
@@ -282,6 +282,6 @@ def make_server(cfg: Config, host: str = "0.0.0.0", port: int = 8080,
     return srv
 
 
-def serve(cfg: Config, host: str = "0.0.0.0", port: int = 8080) -> None:
+def serve(cfg: Config, host: str = "127.0.0.1", port: int = 8080) -> None:
     print(f"log-detective web UI on http://{host}:{port}")
     make_server(cfg, host, port).serve_forever()

@@ -60,6 +60,8 @@ logdet ask "Why did checkout slow down at 3am yesterday?"
 logdet serve --port 8080    # web UI at http://localhost:8080
 ```
 
+`logdet serve` listens on this machine only. The UI has no login, and answers quote log lines, so pass `--host 0.0.0.0` only behind a proxy or on a network you trust. The Sprite setup script does that, because the Sprite URL is proxied.
+
 Use your own logs: `logdet ingest /var/log/nginx/access.log ./app.jsonl --reset`. The file name is the source id, so two files with the same name in different directories overwrite each other.
 
 Local dev against the real services (optional): keys are read from an auth file (default `~/proj/auth.json`, override with

@@ -69,3 +69,27 @@ def test_ship_batches_by_size_and_sends_the_rest_at_eof(receiver):
     p = ship(url, "--batch", "2", "--flush", "60")
     p.communicate("".join(f"l{i}\n" for i in range(5)), timeout=15)
     assert p.returncode == 0 and [b for b, _ in got] == ["l0\nl1\n", "l2\nl3\n", "l4\n"]
+
+
+def fake_bin(tmp_path, **scripts):
+    """A PATH where the Sprite tools are recorders: no script under test can reach a real Sprite."""
+    d = tmp_path / "bin"
+    d.mkdir()
+    for name, body in scripts.items():
+        f = d / name.replace("_", "-")
+        f.write_text(f"#!/bin/sh\n{body}\n")
+        f.chmod(0o755)
+    os.symlink(sys.executable, d / "python3")
+    return f"{d}:/usr/bin:/bin"
+
+
+def test_sprite_setup_binds_the_service_to_every_interface(tmp_path):
+    """`serve` defaults to loopback; the Sprite proxy needs the service on 0.0.0.0."""
+    calls = tmp_path / "calls"
+    env = {"HOME": str(tmp_path), "LOGDET_SKIP_DEMO": "1", "LOGDET_DISCOVER": "0", "LOGDET_VECTOR": "local",
+           "LOGDET_LLM": "none", "LOGDET_AUTH_FILE": "/nonexistent/auth.json",
+           "PATH": fake_bin(tmp_path, curl="echo '{}'", sprite_env=f'echo "$@" >> "{calls}"; echo "[]"')}
+    os.symlink(ROOT, tmp_path / "log-detective")
+    p = subprocess.run(["sh", str(ROOT / "scripts" / "sprite-setup.sh")], env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "--args -m,logdet.cli,serve,--host,0.0.0.0,--port,8080" in calls.read_text()
